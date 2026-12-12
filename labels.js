@@ -1,0 +1,123 @@
+(function(){
+  "use strict";
+  const terms = {
+    delay:["Retention interval","保持間隔"],modality:["Modality","感覚モダリティ"],
+    immediate:["Immediate","直後"],one_day:["1 day","1日後"],one_week:["1 week","1週間後"],
+    visual:["Visual","視覚"],auditory:["Auditory","聴覚"],vividness:["Vividness rating (1–7)","鮮明度評定（1–7）"],
+    cue:["Cue type","手がかりの種類"],neutral:["Neutral","中性"],emotional:["Emotional","情動性"],
+    occurrence:["Involuntary recall rate","無意図的想起率"],
+    condition:["Condition","条件"], group:["Group","群"], signal:["Signal","信号"],
+    low:["Low","低"],high:["High","高"],
+    response:["Response","反応"],false_rate:["False recognition rate","虚再認率"],hit_rate:["Hit rate","ヒット率"],
+    confidence:["Confidence rating","確信度評定"],rt_ms:["Response time (ms)","反応時間（ms）"],
+    congruent:["Congruent","一致"],incongruent:["Incongruent","不一致"],accuracy:["Accuracy","正答率"],
+    score:["Score","得点"],estimate:["Estimate","推定値"],term:["Term","項"],interaction:["Interaction","交互作用"],
+    contrast:["Contrast","対比"],time:["Time","時間"],control:["Control","統制"],experimental:["Experimental","実験"],
+    value:["Value","値"],baseline:["Baseline","ベースライン"],pre:["Pretest","事前テスト"],post:["Posttest","事後テスト"]
+  };
+  const general = new Set(["condition","group","low","high","response","rt_ms","congruent",
+    "incongruent","accuracy","score","estimate","term","interaction","contrast","time","control",
+    "experimental","value","baseline","pre","post","visual","auditory","modality"]);
+  const fixed = s=>/^[-+.0-9/ %]+$/.test(s);
+  function keyFor(p){
+    const c=p.config;
+    if(p.example==="recognition" && c.y==="response" && c.binary && c.filter==="signal"){
+      if(c.level==="0")return "false_rate";
+      if(c.level==="1")return "hit_rate";
+    }
+    return c.y;
+  }
+  function entries(p,a) {
+    const c=p.config;
+    const keys=[c.x,keyFor(p),c.group,...(a.xLevels||[]),...a.groups,c.filter,c.filter&&c.level].filter(Boolean);
+    return [...new Set(keys)].map(k=>{
+      const known=((p.example&&p.example!=="simulation")||general.has(k))&&Object.hasOwn(terms,k);
+      const signal=p.example==="recognition" && c.filter==="signal" && k===c.level;
+      const value=Object.hasOwn(p.labels,k)?p.labels[k]:known?terms[k]:
+        signal && k==="0"?["Absent","なし"]:signal && k==="1"?["Present","あり"]:[k,fixed(k)?k:""];
+      return [k,...value];
+    });
+  }
+  function build(p,a,language=p.lang) {
+    const ja=language==="ja", j=Number(ja);
+    const t=(en,jp)=>ja?jp:en;
+    const rows=entries(p,a);
+    const dict=new Map(rows.map(row=>[row[0],row[j+1]||row[0]]));
+    const label=key=>dict.get(key)??key;
+    const c=p.config, model=p.mode==="model", diff=p.kind==="diff";
+    const scatter=p.kind==="scatter",rain=p.kind==="rain";
+    const table=p.view==="table", forest=p.kind==="forest" || diff;
+    const x=label(c.x), y=label(keyFor(p)), series=label(c.group);
+    const unit=diff&&c.binary?100:1;
+    const contrast=diff?label(a.xLevels[1])+" − "+label(a.xLevels[0]):"";
+    const type=table?t("Table ","表"):t("Figure ","図");
+    const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差"):y;
+    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間"):t("95% CI","95%信頼区間");
+    let defaultTitle;
+    if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）");
+    else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）");
+    else defaultTitle=t(y+" by "+x.toLowerCase()+(series?" and "+series.toLowerCase():""),
+      x+(series?"と"+series:"")+"別の"+y);
+    if(p.example==="imagery" && c.y==="vividness" && c.x==="delay" && c.group==="modality" && !diff && !Object.keys(p.labels).length)
+      defaultTitle=t("Imagery Vividness by Retention Interval and Modality","保持間隔と感覚モダリティ別のイメージ鮮明度");
+    if(!ja && !diff && !model && p.example==="recognition" && c.x==="condition"&&c.group==="group"&&!Object.keys(p.labels).length){
+      if(keyFor(p)==="false_rate") defaultTitle="False Recognition Rate by Condition and Group";
+      if(keyFor(p)==="hit_rate") defaultTitle="Hit Rate by Condition and Group";
+    }
+    if(scatter)defaultTitle=t(x+" and "+y,x+"と"+y+"の関連");
+    const title=p.title[j].trim()||defaultTitle;
+    const tag=p.example?t("Simulated data","シミュレーションデータ"):"";
+    const notes=[];
+    if(tag)notes.push(tag+t(".","。"));
+    if(model)notes.push(c.interval==="cri"?t("Supplied model estimates and 95% credible intervals.","外部モデルによる推定値と95%信用区間。"):t("Supplied model estimates and 95% confidence intervals.","外部モデルによる推定値と95%信頼区間。"));
+    else {
+      if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。"));
+      if(c.filter)notes.push(label(c.filter)+t(": ","：")+label(c.level)+t(".","。"));
+      if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。"));
+      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。"));
+      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。"));
+      else {
+        if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。"));
+        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。"));
+        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。"):
+          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。"));
+        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。"));
+      }
+    }
+    if (p.note[j].trim())notes.push(p.note[j].trim());
+    const note=t("Note. ","注．")+notes.join(t(" ",""));
+    const missing=rows.filter(r=>!r[j+1]).map(r=>r[0]);
+    if(!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
+    if(!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
+    const format=(n,digits=p.precision)=>{
+      if(n===null)return "—";
+      const scaled=n*unit, rounded=scaled.toFixed(digits);
+      return scaled!==0 && Number(rounded)===0?scaled.toExponential(2):rounded;
+    };
+    function formatInterval(s){
+      if(s.lo===null)return "—";
+      let digits=p.precision;
+      while(s.lo<s.hi && format(s.lo,digits)===format(s.hi,digits) && digits<10)digits++;
+      if(s.lo<s.hi && format(s.lo,digits)===format(s.hi,digits))
+        return "["+s.lo*unit+", "+s.hi*unit+"]";
+      return "["+format(s.lo,digits)+", "+format(s.hi,digits)+"]";
+    }
+    const headers=[diff?t("Contrast","対比"):x,...(series?[series]:[]),...(model?[t("Estimate","推定値")]:["n","M","SD","SE"]),interval];
+    const values=a.cells.map(s=>[diff?contrast:label(s.x),...(series?[label(s.group)]:[]),
+      ...(model?[format(s.mean)]:[String(s.n),format(s.mean),format(s.sd),format(s.se)]),
+      formatInterval(s)]);
+    const number=type+p.number;
+    if(scatter){
+      const columns=[series||t("Sample","標本"),"n",t("Mean X","X 平均"),t("Mean Y","Y 平均"),"r",t("Slope","傾き"),t("Intercept","切片")];
+      const estimates=a.cells.map(s=>[s.group?label(s.group):t("All","全体"),String(s.n),...[s.xMean,s.yMean,s.r,s.slope,s.intercept].map(v=>format(v))]);
+      const numeric=[["data","x","y","group","n","trials","mean_x","mean_y","pearson_r","slope","intercept","filter","retained_level","validity"],
+        ...a.cells.map(s=>[p.example?"simulated":"imported",c.x,c.y,s.group,s.n,s.trials,s.xMean,s.yMean,s.r,s.slope,s.intercept,c.filter,c.level,c.valid])];
+      const legend=table?note+t(" X = "," X＝")+x+t(", Y = ","、Y＝")+y+t(".","。"):note;
+      return {title,number,note:legend,tag,label,missing,series,x,y,unit:1,numericStart:1,numeric,
+        table:{number,title,headers:columns,rows:estimates,note:legend,lang:language}};
+    }
+    return {title,number,note,tag,label,missing,series,x,y:outcome,unit,contrast,interval,forest,
+      table:{number,title,headers,rows:values,note,lang:language}};
+  }
+  globalThis.PsyLabels={entries,build};
+})();

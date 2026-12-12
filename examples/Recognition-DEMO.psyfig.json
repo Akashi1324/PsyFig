@@ -1,0 +1,1349 @@
+{
+  "version": 1,
+  "name": "Recognition in two panels",
+  "example": "sdt",
+  "mode": "sdt",
+  "rows": [
+    {
+      "participant_id": "P01",
+      "condition": "neutral",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P02",
+      "condition": "neutral",
+      "hit": "11",
+      "miss": "9",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P03",
+      "condition": "neutral",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P04",
+      "condition": "neutral",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P05",
+      "condition": "neutral",
+      "hit": "13",
+      "miss": "7",
+      "false_alarm": "5",
+      "correct_rejection": "15"
+    },
+    {
+      "participant_id": "P06",
+      "condition": "neutral",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P07",
+      "condition": "neutral",
+      "hit": "12",
+      "miss": "8",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P08",
+      "condition": "neutral",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P09",
+      "condition": "neutral",
+      "hit": "11",
+      "miss": "9",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P10",
+      "condition": "neutral",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "5",
+      "correct_rejection": "15"
+    },
+    {
+      "participant_id": "P11",
+      "condition": "neutral",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P12",
+      "condition": "neutral",
+      "hit": "13",
+      "miss": "7",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P13",
+      "condition": "neutral",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P14",
+      "condition": "neutral",
+      "hit": "12",
+      "miss": "8",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P15",
+      "condition": "neutral",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "5",
+      "correct_rejection": "15"
+    },
+    {
+      "participant_id": "P16",
+      "condition": "neutral",
+      "hit": "11",
+      "miss": "9",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P01",
+      "condition": "related",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "7",
+      "correct_rejection": "13"
+    },
+    {
+      "participant_id": "P02",
+      "condition": "related",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "8",
+      "correct_rejection": "12"
+    },
+    {
+      "participant_id": "P03",
+      "condition": "related",
+      "hit": "13",
+      "miss": "7",
+      "false_alarm": "9",
+      "correct_rejection": "11"
+    },
+    {
+      "participant_id": "P04",
+      "condition": "related",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "10",
+      "correct_rejection": "10"
+    },
+    {
+      "participant_id": "P05",
+      "condition": "related",
+      "hit": "19",
+      "miss": "1",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P06",
+      "condition": "related",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "7",
+      "correct_rejection": "13"
+    },
+    {
+      "participant_id": "P07",
+      "condition": "related",
+      "hit": "18",
+      "miss": "2",
+      "false_alarm": "8",
+      "correct_rejection": "12"
+    },
+    {
+      "participant_id": "P08",
+      "condition": "related",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "9",
+      "correct_rejection": "11"
+    },
+    {
+      "participant_id": "P09",
+      "condition": "related",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "10",
+      "correct_rejection": "10"
+    },
+    {
+      "participant_id": "P10",
+      "condition": "related",
+      "hit": "13",
+      "miss": "7",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P11",
+      "condition": "related",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "7",
+      "correct_rejection": "13"
+    },
+    {
+      "participant_id": "P12",
+      "condition": "related",
+      "hit": "19",
+      "miss": "1",
+      "false_alarm": "8",
+      "correct_rejection": "12"
+    },
+    {
+      "participant_id": "P13",
+      "condition": "related",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "9",
+      "correct_rejection": "11"
+    },
+    {
+      "participant_id": "P14",
+      "condition": "related",
+      "hit": "18",
+      "miss": "2",
+      "false_alarm": "10",
+      "correct_rejection": "10"
+    },
+    {
+      "participant_id": "P15",
+      "condition": "related",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "6",
+      "correct_rejection": "14"
+    },
+    {
+      "participant_id": "P16",
+      "condition": "related",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "7",
+      "correct_rejection": "13"
+    },
+    {
+      "participant_id": "P01",
+      "condition": "distinctive",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P02",
+      "condition": "distinctive",
+      "hit": "19",
+      "miss": "1",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P03",
+      "condition": "distinctive",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P04",
+      "condition": "distinctive",
+      "hit": "18",
+      "miss": "2",
+      "false_alarm": "0",
+      "correct_rejection": "20"
+    },
+    {
+      "participant_id": "P05",
+      "condition": "distinctive",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "1",
+      "correct_rejection": "19"
+    },
+    {
+      "participant_id": "P06",
+      "condition": "distinctive",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P07",
+      "condition": "distinctive",
+      "hit": "20",
+      "miss": "0",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P08",
+      "condition": "distinctive",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P09",
+      "condition": "distinctive",
+      "hit": "19",
+      "miss": "1",
+      "false_alarm": "0",
+      "correct_rejection": "20"
+    },
+    {
+      "participant_id": "P10",
+      "condition": "distinctive",
+      "hit": "15",
+      "miss": "5",
+      "false_alarm": "1",
+      "correct_rejection": "19"
+    },
+    {
+      "participant_id": "P11",
+      "condition": "distinctive",
+      "hit": "18",
+      "miss": "2",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    },
+    {
+      "participant_id": "P12",
+      "condition": "distinctive",
+      "hit": "14",
+      "miss": "6",
+      "false_alarm": "3",
+      "correct_rejection": "17"
+    },
+    {
+      "participant_id": "P13",
+      "condition": "distinctive",
+      "hit": "17",
+      "miss": "3",
+      "false_alarm": "4",
+      "correct_rejection": "16"
+    },
+    {
+      "participant_id": "P14",
+      "condition": "distinctive",
+      "hit": "20",
+      "miss": "0",
+      "false_alarm": "0",
+      "correct_rejection": "20"
+    },
+    {
+      "participant_id": "P15",
+      "condition": "distinctive",
+      "hit": "16",
+      "miss": "4",
+      "false_alarm": "1",
+      "correct_rejection": "19"
+    },
+    {
+      "participant_id": "P16",
+      "condition": "distinctive",
+      "hit": "19",
+      "miss": "1",
+      "false_alarm": "2",
+      "correct_rejection": "18"
+    }
+  ],
+  "config": {
+    "id": "participant_id",
+    "item": "",
+    "valid": "",
+    "x": "condition",
+    "y": "",
+    "group": "",
+    "filter": "",
+    "level": "",
+    "binary": false,
+    "lower": "",
+    "upper": "",
+    "design": "unspecified",
+    "interval": "ci",
+    "reference": "none",
+    "reverse": false,
+    "hit": "hit",
+    "miss": "miss",
+    "falseAlarm": "false_alarm",
+    "correctRejection": "correct_rejection",
+    "signal": "",
+    "input": "counts",
+    "aggregate": "participant",
+    "correction": "loglinear",
+    "signalYes": "1",
+    "signalNo": "0",
+    "answerYes": "1",
+    "answerNo": "0"
+  },
+  "kind": "indices",
+  "labels": {},
+  "view": "panels",
+  "lang": "en",
+  "style": "paper",
+  "width": 174,
+  "palette": "ocean",
+  "full": false,
+  "precision": 3,
+  "number": 1,
+  "title": [
+    "",
+    ""
+  ],
+  "note": [
+    "",
+    ""
+  ],
+  "sourceWarnings": [],
+  "pair": [],
+  "limits": [
+    "",
+    ""
+  ],
+  "board": {
+    "items": [
+      {
+        "version": 1,
+        "name": "Hit and false alarm rates",
+        "example": "sdt",
+        "mode": "sdt",
+        "rows": [
+          {
+            "participant_id": "P01",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "neutral",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "neutral",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "neutral",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "neutral",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "neutral",
+            "hit": "12",
+            "miss": "8",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "neutral",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "neutral",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "neutral",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "neutral",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "neutral",
+            "hit": "12",
+            "miss": "8",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P01",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "related",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "related",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "related",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "related",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "related",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "related",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "related",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "related",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "related",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "related",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P01",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "distinctive",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "distinctive",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "distinctive",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "distinctive",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "distinctive",
+            "hit": "20",
+            "miss": "0",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "distinctive",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "distinctive",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "distinctive",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "distinctive",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "distinctive",
+            "hit": "20",
+            "miss": "0",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          }
+        ],
+        "config": {
+          "id": "participant_id",
+          "item": "",
+          "valid": "",
+          "x": "condition",
+          "y": "",
+          "group": "",
+          "filter": "",
+          "level": "",
+          "binary": false,
+          "lower": "",
+          "upper": "",
+          "design": "unspecified",
+          "interval": "ci",
+          "reference": "none",
+          "reverse": false,
+          "hit": "hit",
+          "miss": "miss",
+          "falseAlarm": "false_alarm",
+          "correctRejection": "correct_rejection",
+          "signal": "",
+          "input": "counts",
+          "aggregate": "participant",
+          "correction": "loglinear",
+          "signalYes": "1",
+          "signalNo": "0",
+          "answerYes": "1",
+          "answerNo": "0"
+        },
+        "kind": "rates",
+        "labels": {},
+        "view": "figure",
+        "lang": "en",
+        "style": "paper",
+        "width": 174,
+        "palette": "ocean",
+        "full": false,
+        "precision": 3,
+        "number": 1,
+        "title": [
+          "",
+          ""
+        ],
+        "note": [
+          "",
+          ""
+        ],
+        "sourceWarnings": [],
+        "pair": [],
+        "limits": [
+          "",
+          ""
+        ]
+      },
+      {
+        "version": 1,
+        "name": "Sensitivity and bias",
+        "example": "sdt",
+        "mode": "sdt",
+        "rows": [
+          {
+            "participant_id": "P01",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "neutral",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "neutral",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "neutral",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "neutral",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "neutral",
+            "hit": "12",
+            "miss": "8",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "neutral",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "neutral",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "neutral",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "neutral",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "neutral",
+            "hit": "12",
+            "miss": "8",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "neutral",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "5",
+            "correct_rejection": "15"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "neutral",
+            "hit": "11",
+            "miss": "9",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P01",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "related",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "related",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "related",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "related",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "related",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "related",
+            "hit": "13",
+            "miss": "7",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "related",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "related",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "8",
+            "correct_rejection": "12"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "related",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "9",
+            "correct_rejection": "11"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "related",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "10",
+            "correct_rejection": "10"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "related",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "6",
+            "correct_rejection": "14"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "related",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "7",
+            "correct_rejection": "13"
+          },
+          {
+            "participant_id": "P01",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P02",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P03",
+            "condition": "distinctive",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P04",
+            "condition": "distinctive",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P05",
+            "condition": "distinctive",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P06",
+            "condition": "distinctive",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P07",
+            "condition": "distinctive",
+            "hit": "20",
+            "miss": "0",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P08",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P09",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P10",
+            "condition": "distinctive",
+            "hit": "15",
+            "miss": "5",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P11",
+            "condition": "distinctive",
+            "hit": "18",
+            "miss": "2",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          },
+          {
+            "participant_id": "P12",
+            "condition": "distinctive",
+            "hit": "14",
+            "miss": "6",
+            "false_alarm": "3",
+            "correct_rejection": "17"
+          },
+          {
+            "participant_id": "P13",
+            "condition": "distinctive",
+            "hit": "17",
+            "miss": "3",
+            "false_alarm": "4",
+            "correct_rejection": "16"
+          },
+          {
+            "participant_id": "P14",
+            "condition": "distinctive",
+            "hit": "20",
+            "miss": "0",
+            "false_alarm": "0",
+            "correct_rejection": "20"
+          },
+          {
+            "participant_id": "P15",
+            "condition": "distinctive",
+            "hit": "16",
+            "miss": "4",
+            "false_alarm": "1",
+            "correct_rejection": "19"
+          },
+          {
+            "participant_id": "P16",
+            "condition": "distinctive",
+            "hit": "19",
+            "miss": "1",
+            "false_alarm": "2",
+            "correct_rejection": "18"
+          }
+        ],
+        "config": {
+          "id": "participant_id",
+          "item": "",
+          "valid": "",
+          "x": "condition",
+          "y": "",
+          "group": "",
+          "filter": "",
+          "level": "",
+          "binary": false,
+          "lower": "",
+          "upper": "",
+          "design": "unspecified",
+          "interval": "ci",
+          "reference": "none",
+          "reverse": false,
+          "hit": "hit",
+          "miss": "miss",
+          "falseAlarm": "false_alarm",
+          "correctRejection": "correct_rejection",
+          "signal": "",
+          "input": "counts",
+          "aggregate": "participant",
+          "correction": "loglinear",
+          "signalYes": "1",
+          "signalNo": "0",
+          "answerYes": "1",
+          "answerNo": "0"
+        },
+        "kind": "indices",
+        "labels": {},
+        "view": "figure",
+        "lang": "en",
+        "style": "paper",
+        "width": 174,
+        "palette": "ocean",
+        "full": false,
+        "precision": 3,
+        "number": 1,
+        "title": [
+          "",
+          ""
+        ],
+        "note": [
+          "",
+          ""
+        ],
+        "sourceWarnings": [],
+        "pair": [],
+        "limits": [
+          "",
+          ""
+        ]
+      }
+    ],
+    "columns": 2,
+    "number": 1,
+    "title": [
+      "Recognition Across Three Conditions",
+      "3 条件における再認成績"
+    ],
+    "note": [
+      "",
+      ""
+    ]
+  }
+}

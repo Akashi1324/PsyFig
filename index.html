@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     PsyFig, Copyright (C) 2026 Akashi1324
+     Source and license: https://github.com/Akashi1324/PsyFig -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<title>PsyFig · Figures for Experimental Psychology</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="design.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#4d49b7"/><path d="M8 26V15m10 6V9m10 8V6M8 21l10-6 10-4" stroke="#e6e6ff" stroke-width="1.65" fill="none" stroke-linecap="round"/><g fill="white"><circle cx="8" cy="21" r="2.6"/><circle cx="18" cy="15" r="2.6"/><circle cx="28" cy="11" r="2.6"/></g></svg>PsyFig</div>
+  <div class="project"><button id="choose" title="Try an example or open a project"><span id="projectName"></span><i data-icon="down"></i></button><span id="demo">Simulated</span></div>
+  <div class="header-actions">
+    <button id="help" aria-label="Help" title="Help"><i data-icon="help"></i></button>
+    <button id="newProject" class="quiet"><i data-icon="plus"></i>New</button>
+    <button id="importBtn" class="quiet"><i data-icon="folder"></i>Import<span class="wide"> data</span></button>
+    <button id="journalMenu" class="quiet" title="Manage journal styles"><i data-icon="file"></i>Styles</button>
+    <button id="save" class="quiet" title="Save data and settings on your device"><i data-icon="save"></i>Save<span class="wide"> project</span></button>
+    <button id="export" class="primary"><i data-icon="download"></i>Export</button>
+  </div>
+</header>
+<div id="workspace">
+  <aside id="controls" aria-label="Figure settings"></aside>
+  <main>
+    <div class="toolbar">
+      <div id="view" class="switch" aria-label="View"></div>
+      <div class="right"><div id="style" class="switch" aria-label="Layout"></div>
+      <div id="lang" class="switch" aria-label="Output language"></div></div>
+    </div>
+    <div id="viewport">
+      <div id="preview"></div>
+      <div id="warnings" aria-live="polite"></div>
+    </div>
+    <footer><span id="counts"></span><div class="right"><button id="pin"><i data-icon="plus"></i>Add to panels</button><button id="review"><i data-icon="check"></i>Check values</button></div></footer>
+  </main>
+</div>
+<dialog id="dialog"><div class="modal-head"><h2 id="dialogTitle"></h2><button id="close" aria-label="Close"><i data-icon="close"></i></button></div><div id="dialogBody"></div></dialog>
+<div role="status" id="toast" hidden></div>
+<script src="stats.js"></script>
+<script src="data.js"></script>
+<script src="labels.js"></script>
+<script src="plot.js"></script>
+<script src="distributions.js"></script>
+<script src="design.js"></script>
+<script src="expert.js"></script>
+<script src="studio.js"></script>
+<script src="journals.js"></script>
+<script src="word.js"></script>
+<script src="slides.js"></script>
+<script src="xlsx.js"></script>
+<script src="tiff.js"></script>
+<script src="export.js"></script>
+<script src="project.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
