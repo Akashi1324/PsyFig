@@ -64,6 +64,10 @@
   }
   function filename(p){return (p.name.replace(/[\\/:*?"<>|]/g,"_").slice(0,70)||"PsyFig")+(p.example?"_DEMO":"");}
   async function run(cmd,p,a,l,s) {
+    // Screen-only translations must never enter an exported file.
+    if(!["en","ja"].includes(p.lang) || (s && s.lang!==p.lang) ||
+       (l?.table && l.table.lang!==p.lang) || l?.previewOnly)
+      throw Error("Only English and Japanese output is available. Check the selected language.");
     const prefix=filename(p);
     const number=p.view==="panels"?p.board.number:p.number;
     const stem=prefix+"_"+p.view+number+"_"+p.lang+"_"+p.style;

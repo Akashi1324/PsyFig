@@ -115,28 +115,30 @@
   }
 
   function build(p,a,language=p.lang){
-    const ja=language==="ja", index=Number(ja), t=(en,jp)=>ja?jp:en;
+    const ja=language==="ja", zh=p.lang==="zh"&&language==="zh", index=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const missing=[];
     function get(pair,name){
+      if(zh)return p.zhText(pair[0],pair[1]);
       if(pair[index].trim())return pair[index].trim();
       if(pair.some(s=>s.trim())){
         missing.push(name);
-        return t("[missing]","［未訳］");
+        return ja?"［未訳］":"[missing]";
       }
       return "";
     }
     const title=get(p.title,"Figure title"), extra=get(p.note,"Figure note");
     const tags=[];
-    if(p.example)tags.push(t("Example","作例"));
-    if(p.kind==="prediction")tags.push(t("Hypothetical values","仮説上の予測値"));
-    const tag=tags.join(t(" · ","・"));
+    if(p.example)tags.push(t("Example","作例","示例"));
+    if(p.kind==="prediction")tags.push(t("Hypothetical values","仮説上の予測値","假设值"));
+    const tag=tags.join(t(" · ","・"," · "));
     const notes=[];
-    if(tag)notes.push(tag+t(".","。"));
-    if(p.kind==="prediction")notes.push(t("No observed data are shown.","観測データは含まない。"));
-    if(p.kind==="timeline")notes.push(t("Bar widths show durations to scale.","各帯の幅は呈示時間に比例する。"));
+    if(tag)notes.push(tag+t(".","。","。"));
+    if(p.kind==="prediction")notes.push(t("No observed data are shown.","観測データは含まない。","图中不含观测数据。"));
+    if(p.kind==="timeline")notes.push(t("Bar widths show durations to scale.","各帯の幅は呈示時間に比例する。","条带宽度与各阶段的时长成正比。"));
     if(extra)notes.push(extra);
-    const note=notes.length?t("Note. ","注．")+notes.join(t(" ","")):"";
-    const l={title,number:t("Figure ","図")+p.number,tag,note,missing};
+    const note=notes.length?t("Note. ","注．","注：")+notes.join(t(" ","","")):"";
+    const l={title,number:t("Figure ","図","图 ")+p.number,tag,note,missing};
     const d=p.diagram;
     if(p.kind==="prediction"){
       const labels=new Map();
@@ -162,7 +164,7 @@
         limits:p.diagram.bounds.length?p.diagram.bounds.map(String):["",""]},a,l);
     }
     const {measure,wrap,palettes}=PsyPlot;
-    const slide=p.style==="slide", ja=p.lang==="ja";
+    const slide=p.style==="slide", t=(en,jp,cn)=>p.lang==="zh"?cn:p.lang==="ja"?jp:en;
     const w=slide?960:p.width*72/25.4, pad=slide?38:8, area=w-2*pad;
     const size=slide?20:p.fontSize||(w<320?8.5:10.5);
     const small=slide?16:Math.max(8,size*.91);
@@ -249,8 +251,9 @@
     function timeline(){
       const durations=p.diagram.steps.map(s=>String(s.ms));
       const compact=area/size<25;
-      const durationTitle=compact?[ja?"時間":"Duration","(ms)"]:[ja?"時間 (ms)":"Duration (ms)"];
-      const timeTitle=compact?(ja?"時間 (ms)":"Time (ms)"):(ja?"経過時間 (ms)":"Elapsed time (ms)");
+      const duration=t("Duration","時間","时长");
+      const durationTitle=compact?[duration,"(ms)"]:[duration+" (ms)"];
+      const timeTitle=(compact?t("Time","時間","时间"):t("Elapsed time","経過時間","累计时间"))+" (ms)";
       const durationW=Math.max(...durationTitle.map(s=>measure(s,small,true)),...durations.map(v=>measure(v,size)))*1.06;
       const left=pad+area*.285, right=w-pad-durationW-size, plot=right-left;
       const coord=ms=>left+plot*ms/a.totalMs;
@@ -261,7 +264,7 @@
       if(spare<0 || plot<size*5 || measure(timeTitle,small)>plot*1.08)fail();
       const expand=slide?Math.min(size,spare/heights.length):size*.37;
       if(slide)top+=(spare-expand*heights.length)*.5;
-      text(pad,top+size*(compact?1.3:.8),ja?"段階":"Event","start",small,ink,true);
+      text(pad,top+size*(compact?1.3:.8),t("Event","段階","阶段"),"start",small,ink,true);
       durationTitle.forEach((v,i)=>text(w-pad,top+size*(.8+i*1.14),v,"end",small,ink,true));
       line(pad,top+head-size*.37,w-pad,top+head-size*.37,gray);
       top+=head;

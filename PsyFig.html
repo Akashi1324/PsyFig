@@ -155,6 +155,23 @@ h2{font-size:18px;font-weight:600}
 @media (max-width:810px){.header-actions{flex-shrink:1}#controls .row>span:first-child{width:98px}#choose{padding-inline:6px}.project{min-width:0;max-width:100%}.design-edit{white-space:normal}}
 @media print{body,main,#workspace,#viewport,#preview{background:white;display:block;height:auto;max-width:none!important;margin:0;padding:0;overflow:visible}header,aside,.toolbar,footer,dialog,#toast,#warnings{display:none!important}.sheet{padding:0;box-shadow:none;border:0;border-radius:0;width:var(--print-width)}.sheet p{display:none}.sheet svg{width:100%;height:auto}}
 
+/* Reading mode is independent of the language selected for publication. */
+#reading{font-size:13px;color:var(--accent);padding:6px 10px;border:1px solid var(--line);background:#fff}
+#reading:hover,#reading[aria-pressed=true]{background:var(--tint);border-color:#a79fe4}
+#reading[aria-pressed=true]::before{content:"✓";font-weight:600}
+.reading-info{font-size:12px;display:flex;flex-wrap:wrap;align-items:center;gap:5px 14px;color:#4e526d;margin-bottom:9px}
+.reading-info b{color:var(--ink);font-weight:600}
+#editReading{font-size:12px;color:var(--accent);margin-left:auto;padding:3px 6px;text-decoration:underline;text-underline-offset:3px}
+.gloss-row{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
+.gloss-row small{display:block;color:var(--muted);font-size:12px}
+.gloss-row input{width:100%;min-width:0}
+.reading-sheet,.reading-sheet svg{font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+.reading-sheet .figure-title{font-style:normal;font-weight:500}
+.export-language{color:var(--accent);background:var(--tint);padding:9px 13px;margin-bottom:8px;border-radius:7px;font-size:13px}
+@media screen{.reading-sheet+.output-sheet{display:none}}
+@media print{.reading-info,.reading-sheet,.output-sheet.incomplete{display:none!important}}
+@media(max-width:1250px){#reading{padding:5px 7px}.toolbar .right{gap:7px}.toolbar{gap:8px}}
+
 </style>
 <style>
 .design-summary{list-style:none;padding:0;margin:0 0 12px;font-size:13px}
@@ -223,6 +240,7 @@ h2{font-size:18px;font-weight:600}
     <div class="toolbar">
       <div id="view" class="switch" aria-label="View"></div>
       <div class="right"><div id="style" class="switch" aria-label="Layout"></div>
+      <button type="button" id="reading" aria-controls="preview" aria-pressed="false" title="Show Chinese on screen only. Exports stay in the selected language.">Chinese preview</button>
       <div id="lang" class="switch" aria-label="Output language"></div></div>
     </div>
     <div id="viewport">
@@ -763,15 +781,15 @@ h2{font-size:18px;font-weight:600}
       const known=((p.example&&p.example!=="simulation")||general.has(k))&&Object.hasOwn(terms,k);
       const signal=p.example==="recognition" && c.filter==="signal" && k===c.level;
       const value=Object.hasOwn(p.labels,k)?p.labels[k]:known?terms[k]:
-        signal && k==="0"?["Absent","なし"]:signal && k==="1"?["Present","あり"]:[k,fixed(k)?k:""];
+        signal && k==="0"?["Absent","なし"]:signal && k==="1"?["Present","あり"]:[/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(k)?"":k,fixed(k)?k:""];
       return [k,...value];
     });
   }
   function build(p,a,language=p.lang) {
-    const ja=language==="ja", j=Number(ja);
-    const t=(en,jp)=>ja?jp:en;
+    const zh=language==="zh", ja=language==="ja", j=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const rows=entries(p,a);
-    const dict=new Map(rows.map(row=>[row[0],row[j+1]||row[0]]));
+    const dict=new Map(rows.map(row=>[row[0],zh?p.zhText(row[1]||(!row[2]?row[0]:""),row[2]):row[j+1]||row[0]]));
     const label=key=>dict.get(key)??key;
     const c=p.config, model=p.mode==="model", diff=p.kind==="diff";
     const scatter=p.kind==="scatter",rain=p.kind==="rain";
@@ -779,45 +797,46 @@ h2{font-size:18px;font-weight:600}
     const x=label(c.x), y=label(keyFor(p)), series=label(c.group);
     const unit=diff&&c.binary?100:1;
     const contrast=diff?label(a.xLevels[1])+" − "+label(a.xLevels[0]):"";
-    const type=table?t("Table ","表"):t("Figure ","図");
-    const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差"):y;
-    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間"):t("95% CI","95%信頼区間");
+    const type=table?t("Table ","表","表 "):t("Figure ","図","图 ");
+    const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差",c.binary?"差值（百分点）":"差值"):y;
+    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間","95% 可信区间"):t("95% CI","95%信頼区間","95% 置信区间");
     let defaultTitle;
-    if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）");
-    else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）");
+    if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）",y+"的配对差值（"+contrast+"）");
+    else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）","按"+x+"划分的"+y);
     else defaultTitle=t(y+" by "+x.toLowerCase()+(series?" and "+series.toLowerCase():""),
-      x+(series?"と"+series:"")+"別の"+y);
+      x+(series?"と"+series:"")+"別の"+y,"不同"+x+(series?"和"+series:"")+"下的"+y);
     if(p.example==="imagery" && c.y==="vividness" && c.x==="delay" && c.group==="modality" && !diff && !Object.keys(p.labels).length)
-      defaultTitle=t("Imagery Vividness by Retention Interval and Modality","保持間隔と感覚モダリティ別のイメージ鮮明度");
-    if(!ja && !diff && !model && p.example==="recognition" && c.x==="condition"&&c.group==="group"&&!Object.keys(p.labels).length){
+      defaultTitle=t("Imagery Vividness by Retention Interval and Modality","保持間隔と感覚モダリティ別のイメージ鮮明度","不同"+x+"和"+series+"下的"+(y==="鲜明度评分（1–7）"?"意象鲜明度":y));
+    if(!zh && !ja && !diff && !model && p.example==="recognition" && c.x==="condition"&&c.group==="group"&&!Object.keys(p.labels).length){
       if(keyFor(p)==="false_rate") defaultTitle="False Recognition Rate by Condition and Group";
       if(keyFor(p)==="hit_rate") defaultTitle="Hit Rate by Condition and Group";
     }
-    if(scatter)defaultTitle=t(x+" and "+y,x+"と"+y+"の関連");
-    const title=p.title[j].trim()||defaultTitle;
-    const tag=p.example?t("Simulated data","シミュレーションデータ"):"";
+    if(scatter)defaultTitle=t(x+" and "+y,x+"と"+y+"の関連",x+"与"+y+"的关系");
+    const title=(zh?p.zhText(...p.title):p.title[j].trim())||defaultTitle;
+    const tag=p.example?t("Simulated data","シミュレーションデータ","模拟数据"):"";
     const notes=[];
-    if(tag)notes.push(tag+t(".","。"));
-    if(model)notes.push(c.interval==="cri"?t("Supplied model estimates and 95% credible intervals.","外部モデルによる推定値と95%信用区間。"):t("Supplied model estimates and 95% confidence intervals.","外部モデルによる推定値と95%信頼区間。"));
+    if(tag)notes.push(tag+t(".","。","。"));
+    if(model)notes.push(c.interval==="cri"?t("Supplied model estimates and 95% credible intervals.","外部モデルによる推定値と95%信用区間。","导入的模型估计值及其 95% 可信区间。"):t("Supplied model estimates and 95% confidence intervals.","外部モデルによる推定値と95%信頼区間。","导入的模型估计值及其 95% 置信区间。"));
     else {
-      if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。"));
-      if(c.filter)notes.push(label(c.filter)+t(": ","：")+label(c.level)+t(".","。"));
-      if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。"));
-      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。"));
-      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。"));
+      if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。","配对差值（"+contrast+"）"+(unit===100?"，单位为百分点":"")+"。"));
+      if(c.filter)notes.push(label(c.filter)+t(": ","：","：")+label(c.level)+t(".","。","。"));
+      if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。","每个系列内，每位参与者贡献一对均值，用于计算皮尔逊相关系数和最小二乘拟合线。省略无法计算的统计量。"));
+      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。","点表示个人均值，箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。高斯核密度只显示观测范围，最大宽度统一。"));
+      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。","箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。点表示个人均值。"));
       else {
-        if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。"));
-        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。"));
-        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。"):
-          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。"));
-        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。"));
+        if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。","细线连接同一参与者的观测值。"));
+        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。","小点表示每位参与者的均值。"));
+        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。","各参与者配对差值的均值及其 95% 置信区间（t 分布）。"):
+          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。","各条件下参与者等权均值及其 95% 置信区间（t 分布）。"));
+        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。","n = 1 时不显示区间。"));
       }
     }
-    if (p.note[j].trim())notes.push(p.note[j].trim());
-    const note=t("Note. ","注．")+notes.join(t(" ",""));
-    const missing=rows.filter(r=>!r[j+1]).map(r=>r[0]);
-    if(!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
-    if(!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
+    const extra=zh?p.zhText(...p.note):p.note[j].trim();
+    if(extra)notes.push(extra);
+    const note=t("Note. ","注．","注：")+notes.join(t(" ","",""));
+    const missing=zh?[]:rows.filter(r=>!r[j+1]).map(r=>r[0]);
+    if(!zh&&!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
+    if(!zh&&!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
     const format=(n,digits=p.precision)=>{
       if(n===null)return "—";
       const scaled=n*unit, rounded=scaled.toFixed(digits);
@@ -831,17 +850,17 @@ h2{font-size:18px;font-weight:600}
         return "["+s.lo*unit+", "+s.hi*unit+"]";
       return "["+format(s.lo,digits)+", "+format(s.hi,digits)+"]";
     }
-    const headers=[diff?t("Contrast","対比"):x,...(series?[series]:[]),...(model?[t("Estimate","推定値")]:["n","M","SD","SE"]),interval];
+    const headers=[diff?t("Contrast","対比","对比"):x,...(series?[series]:[]),...(model?[t("Estimate","推定値","估计值")]:["n","M","SD","SE"]),interval];
     const values=a.cells.map(s=>[diff?contrast:label(s.x),...(series?[label(s.group)]:[]),
       ...(model?[format(s.mean)]:[String(s.n),format(s.mean),format(s.sd),format(s.se)]),
       formatInterval(s)]);
     const number=type+p.number;
     if(scatter){
-      const columns=[series||t("Sample","標本"),"n",t("Mean X","X 平均"),t("Mean Y","Y 平均"),"r",t("Slope","傾き"),t("Intercept","切片")];
-      const estimates=a.cells.map(s=>[s.group?label(s.group):t("All","全体"),String(s.n),...[s.xMean,s.yMean,s.r,s.slope,s.intercept].map(v=>format(v))]);
+      const columns=[series||t("Sample","標本","样本"),"n",t("Mean X","X 平均","X 均值"),t("Mean Y","Y 平均","Y 均值"),"r",t("Slope","傾き","斜率"),t("Intercept","切片","截距")];
+      const estimates=a.cells.map(s=>[s.group?label(s.group):t("All","全体","全部"),String(s.n),...[s.xMean,s.yMean,s.r,s.slope,s.intercept].map(v=>format(v))]);
       const numeric=[["data","x","y","group","n","trials","mean_x","mean_y","pearson_r","slope","intercept","filter","retained_level","validity"],
         ...a.cells.map(s=>[p.example?"simulated":"imported",c.x,c.y,s.group,s.n,s.trials,s.xMean,s.yMean,s.r,s.slope,s.intercept,c.filter,c.level,c.valid])];
-      const legend=table?note+t(" X = "," X＝")+x+t(", Y = ","、Y＝")+y+t(".","。"):note;
+      const legend=table?note+t(" X = "," X＝"," X＝")+x+t(", Y = ","、Y＝","，Y＝")+y+t(".","。","。"):note;
       return {title,number,note:legend,tag,label,missing,series,x,y,unit:1,numericStart:1,numeric,
         table:{number,title,headers:columns,rows:estimates,note:legend,lang:language}};
     }
@@ -1628,28 +1647,30 @@ h2{font-size:18px;font-weight:600}
   }
 
   function build(p,a,language=p.lang){
-    const ja=language==="ja", index=Number(ja), t=(en,jp)=>ja?jp:en;
+    const ja=language==="ja", zh=p.lang==="zh"&&language==="zh", index=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const missing=[];
     function get(pair,name){
+      if(zh)return p.zhText(pair[0],pair[1]);
       if(pair[index].trim())return pair[index].trim();
       if(pair.some(s=>s.trim())){
         missing.push(name);
-        return t("[missing]","［未訳］");
+        return ja?"［未訳］":"[missing]";
       }
       return "";
     }
     const title=get(p.title,"Figure title"), extra=get(p.note,"Figure note");
     const tags=[];
-    if(p.example)tags.push(t("Example","作例"));
-    if(p.kind==="prediction")tags.push(t("Hypothetical values","仮説上の予測値"));
-    const tag=tags.join(t(" · ","・"));
+    if(p.example)tags.push(t("Example","作例","示例"));
+    if(p.kind==="prediction")tags.push(t("Hypothetical values","仮説上の予測値","假设值"));
+    const tag=tags.join(t(" · ","・"," · "));
     const notes=[];
-    if(tag)notes.push(tag+t(".","。"));
-    if(p.kind==="prediction")notes.push(t("No observed data are shown.","観測データは含まない。"));
-    if(p.kind==="timeline")notes.push(t("Bar widths show durations to scale.","各帯の幅は呈示時間に比例する。"));
+    if(tag)notes.push(tag+t(".","。","。"));
+    if(p.kind==="prediction")notes.push(t("No observed data are shown.","観測データは含まない。","图中不含观测数据。"));
+    if(p.kind==="timeline")notes.push(t("Bar widths show durations to scale.","各帯の幅は呈示時間に比例する。","条带宽度与各阶段的时长成正比。"));
     if(extra)notes.push(extra);
-    const note=notes.length?t("Note. ","注．")+notes.join(t(" ","")):"";
-    const l={title,number:t("Figure ","図")+p.number,tag,note,missing};
+    const note=notes.length?t("Note. ","注．","注：")+notes.join(t(" ","","")):"";
+    const l={title,number:t("Figure ","図","图 ")+p.number,tag,note,missing};
     const d=p.diagram;
     if(p.kind==="prediction"){
       const labels=new Map();
@@ -1675,7 +1696,7 @@ h2{font-size:18px;font-weight:600}
         limits:p.diagram.bounds.length?p.diagram.bounds.map(String):["",""]},a,l);
     }
     const {measure,wrap,palettes}=PsyPlot;
-    const slide=p.style==="slide", ja=p.lang==="ja";
+    const slide=p.style==="slide", t=(en,jp,cn)=>p.lang==="zh"?cn:p.lang==="ja"?jp:en;
     const w=slide?960:p.width*72/25.4, pad=slide?38:8, area=w-2*pad;
     const size=slide?20:p.fontSize||(w<320?8.5:10.5);
     const small=slide?16:Math.max(8,size*.91);
@@ -1762,8 +1783,9 @@ h2{font-size:18px;font-weight:600}
     function timeline(){
       const durations=p.diagram.steps.map(s=>String(s.ms));
       const compact=area/size<25;
-      const durationTitle=compact?[ja?"時間":"Duration","(ms)"]:[ja?"時間 (ms)":"Duration (ms)"];
-      const timeTitle=compact?(ja?"時間 (ms)":"Time (ms)"):(ja?"経過時間 (ms)":"Elapsed time (ms)");
+      const duration=t("Duration","時間","时长");
+      const durationTitle=compact?[duration,"(ms)"]:[duration+" (ms)"];
+      const timeTitle=(compact?t("Time","時間","时间"):t("Elapsed time","経過時間","累计时间"))+" (ms)";
       const durationW=Math.max(...durationTitle.map(s=>measure(s,small,true)),...durations.map(v=>measure(v,size)))*1.06;
       const left=pad+area*.285, right=w-pad-durationW-size, plot=right-left;
       const coord=ms=>left+plot*ms/a.totalMs;
@@ -1774,7 +1796,7 @@ h2{font-size:18px;font-weight:600}
       if(spare<0 || plot<size*5 || measure(timeTitle,small)>plot*1.08)fail();
       const expand=slide?Math.min(size,spare/heights.length):size*.37;
       if(slide)top+=(spare-expand*heights.length)*.5;
-      text(pad,top+size*(compact?1.3:.8),ja?"段階":"Event","start",small,ink,true);
+      text(pad,top+size*(compact?1.3:.8),t("Event","段階","阶段"),"start",small,ink,true);
       durationTitle.forEach((v,i)=>text(w-pad,top+size*(.8+i*1.14),v,"end",small,ink,true));
       line(pad,top+head-size*.37,w-pad,top+head-size*.37,gray);
       top+=head;
@@ -2002,24 +2024,25 @@ h2{font-size:18px;font-weight:600}
       operating:["ROC points","M7 2v22h26M7 24l24-22",[[12,6],[18,12],[26,8]]]
     }
   };
+  // Each entry lists the editor label, English and Japanese output, then Chinese preview text.
   const scales={
-    coefficient:["Coefficient","Coefficient","回帰係数"],
-    logit:["Logit coefficient","Logit coefficient","ロジット係数"],
-    odds:["Odds ratio","Odds ratio","オッズ比"],
-    ratio:["Ratio","Ratio","比"],
-    linear:["Linear predictor","Linear predictor","線形予測子"],
-    probability:["Probability (0–1)","Predicted probability","予測確率"],
-    response:["Response","Predicted response","応答尺度の予測値"],
-    deviation:["Deviation","Random deviation","ランダム効果の偏差"]
+    coefficient:["Coefficient","Coefficient","回帰係数","回归系数"],
+    logit:["Logit coefficient","Logit coefficient","ロジット係数","Logit 系数"],
+    odds:["Odds ratio","Odds ratio","オッズ比","优势比"],
+    ratio:["Ratio","Ratio","比","比值"],
+    linear:["Linear predictor","Linear predictor","線形予測子","线性预测量"],
+    probability:["Probability (0–1)","Predicted probability","予測確率","预测概率"],
+    response:["Response","Predicted response","応答尺度の予測値","预测响应值"],
+    deviation:["Deviation","Random deviation","ランダム効果の偏差","随机效应偏差"]
   };
   const availableScales={fixed:["coefficient","logit","odds","ratio"],mixedPrediction:["response","probability","linear"],random:["deviation","logit"]};
-  const intervalNames={ci:["Confidence","CI","信頼区間"],cri:["Credible","CrI","信用区間"],pi:["Prediction","PI","予測区間"],none:["None","",""]};
+  const intervalNames={ci:["Confidence","CI","信頼区間","置信区间"],cri:["Credible","CrI","信用区間","可信区间"],pi:["Prediction","PI","予測区間","预测区间"],none:["None","","",""]};
   const intervals=kind=>kind==="mixedPrediction"?["ci","cri","pi","none"]:["ci","cri","none"];
   const predictionTargets={
-    unspecified:["Unspecified","Prediction target unspecified.","予測の対象は未指定。"],
-    fixed:["Random effects = 0","Random effects set to zero.","ランダム効果をゼロに設定。"],
-    conditional:["Conditional","Conditional on supplied random effects.","所与のランダム効果を条件とした予測。"],
-    marginal:["Marginal","Averaged over random effects.","ランダム効果の分布について周辺化した予測。"]
+    unspecified:["Unspecified","Prediction target unspecified.","予測の対象は未指定。","未指定预测目标。"],
+    fixed:["Random effects = 0","Random effects set to zero.","ランダム効果をゼロに設定。","随机效应设为零。"],
+    conditional:["Conditional","Conditional on supplied random effects.","所与のランダム効果を条件とした予測。","预测以给定的随机效应为条件。"],
+    marginal:["Marginal","Averaged over random effects.","ランダム効果の分布について周辺化した予測。","预测值按随机效应的分布取平均。"]
   };
   const countKeys=["hit","miss","falseAlarm","correctRejection"];
   const unique=values=>[...new Set(values)];
@@ -2270,7 +2293,8 @@ h2{font-size:18px;font-weight:600}
       const pair=Object.hasOwn(p.labels,k)?p.labels[k]:
         Object.hasOwn(common,k)?common[k]:
         p.example===p.mode&&Object.hasOwn(demoTerms,k)?demoTerms[k]:
-        [k,/^[.0-9+% /-]+$/.test(k)||p.kind==="random"&&a.xLevels.includes(k)?k:""];
+        [/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(k)?"":k,
+          /^[.0-9+% /-]+$/.test(k)||p.kind==="random"&&a.xLevels.includes(k)?k:""];
       return [k,...pair];
     });
   }
@@ -2286,47 +2310,53 @@ h2{font-size:18px;font-weight:600}
     return "["+show(cell.lo)+", "+show(cell.hi)+"]";
   }
   function build(p,a,language=p.lang) {
-    const c=p.config,ja=language==="ja",j=Number(ja),t=(en,jp)=>ja?jp:en;
-    const keys=entries(p,a),dict=new Map(keys.map(row=>[row[0],row[j+1]||row[0]]));
+    const c=p.config,ja=language==="ja",zh=p.lang==="zh"&&language==="zh",j=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en,output=zh?3:j+1;
+    const custom=pair=>zh?p.zhText(pair[0],pair[1]):pair[j].trim();
+    const keys=entries(p,a),dict=new Map();
+    for(const [key,en,jp] of keys){
+      if(zh)dict.set(key,en||jp?p.zhText(en,jp):p.zhText(key,""));
+      else dict.set(key,(ja?jp:en)||key);
+    }
     const label=k=>dict.get(k)??k;
-    const missing=keys.filter(row=>!row[j+1]).map(row=>row[0]);
-    if(!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
-    if(!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
+    const missing=zh?[]:keys.filter(row=>!row[j+1]).map(row=>row[0]);
+    if(!zh&&!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
+    if(!zh&&!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
     const table=p.view==="table",mixed=p.mode==="mixed",fmt=n=>format(n,p.precision);
-    const number=(table?t("Table ","表"):t("Figure ","図"))+p.number;
-    const tag=p.example?t("Simulated data","シミュレーションデータ"):"";
-    const notes=tag?[tag+t(".","。")]:[];
-    const rowNames=s=>[...(c.x?[label(s.x)]:[]),...(c.group?[label(s.group)]:[]),...(!c.group&&!c.x?[t("Overall","全体")]:[])];
-    const headers=[...(c.x?[label(c.x)]:[]),...(c.group?[label(c.group)]:[]),...(!c.group&&!c.x?[t("Condition","条件")]:[])];
+    const number=(table?t("Table ","表","表 "):t("Figure ","図","图 "))+p.number;
+    const tag=p.example?t("Simulated data","シミュレーションデータ","模拟数据"):"";
+    const notes=tag?[tag+t(".","。","。")]:[];
+    const rowNames=s=>[...(c.x?[label(s.x)]:[]),...(c.group?[label(s.group)]:[]),...(!c.group&&!c.x?[t("Overall","全体","总体")]:[])];
+    const headers=[...(c.x?[label(c.x)]:[]),...(c.group?[label(c.group)]:[]),...(!c.group&&!c.x?[t("Condition","条件","条件")]:[])];
     const numericStart=headers.length;
     let title,rows,numeric,y="",interval="";
     if(mixed){
       const prediction=p.kind==="mixedPrediction",random=p.kind==="random";
-      title=prediction?t("Mixed-model Predictions","混合効果モデルの予測値"):
-        random?t("Conditional Random Effects","ランダム効果の条件付き推定値"):t("Fixed Effects of the Mixed Model","混合効果モデルの固定効果");
-      y=random&&c.scale==="logit"?t("Deviation (logit)","偏差（ロジット）"):scales[c.scale][j+1];
-      if(c.interval!=="none")interval=c.coverage+"%"+t(" ","")+intervalNames[c.interval][j+1];
-      const names={ci:t("confidence","信頼"),cri:t("credible","信用"),pi:t("prediction","予測")};
-      const intervalText=interval?t(" with "+c.coverage+"% "+names[c.interval]+" intervals", "および"+c.coverage+"%"+names[c.interval]+"区間"):"";
-      notes.push(t("Supplied estimates"+intervalText+".","外部モデルの推定値"+intervalText+"。"));
-      if(prediction)notes.push(predictionTargets[c.target][j+1]);
-      if(random)notes.push(t("Deviations from the fixed effects, ordered by estimate.","固定効果からの偏差を推定値順に表示。"));
-      if(isRatio(c)&&!table)notes.push(t("Log axis. The reference is 1.","対数軸。基準値は1。"));
+      title=prediction?t("Mixed-model Predictions","混合効果モデルの予測値","混合效应模型的预测值"):
+        random?t("Conditional Random Effects","ランダム効果の条件付き推定値","随机效应的条件估计值"):t("Fixed Effects of the Mixed Model","混合効果モデルの固定効果","混合效应模型的固定效应");
+      y=random&&c.scale==="logit"?t("Deviation (logit)","偏差（ロジット）","偏差（Logit）"):scales[c.scale][output];
+      if(c.interval!=="none")interval=c.coverage+"%"+t(" ",""," ")+intervalNames[c.interval][output];
+      const names={ci:"confidence",cri:"credible",pi:"prediction"};
+      const intervalText=interval?t(" with "+c.coverage+"% "+names[c.interval]+" intervals","および"+interval,"及其 "+interval):"";
+      notes.push(t("Supplied estimates"+intervalText+".","外部モデルの推定値"+intervalText+"。","外部模型的估计值"+intervalText+"。"));
+      if(prediction)notes.push(predictionTargets[c.target][output]);
+      if(random)notes.push(t("Deviations from the fixed effects, ordered by estimate.","固定効果からの偏差を推定値順に表示。","相对于固定效应的偏差按估计值排序。"));
+      if(isRatio(c)&&!table)notes.push(t("Log axis. The reference is 1.","対数軸。基準値は1。","采用对数坐标轴，参考值为 1。"));
       headers.push(y,...(interval?[interval]:[]));
       rows=a.cells.map(s=>[...rowNames(s),fmt(s.mean),...(interval?[bounds(s,p.precision)]:[])]);
       numeric=[["term_or_level","group","estimate","lower","upper","kind","scale","interval","coverage_pct","prediction_target"],
         ...a.cells.map(s=>[s.x,s.group,s.mean,s.lo,s.hi,p.kind,c.scale,c.interval,interval?Number(c.coverage):"",prediction?c.target:""])];
     }else{
       const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.n>1);
-      title=table?t("Signal Detection Measures","信号検出指標"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率"):
-        p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点"):t("Sensitivity and Response Criterion","感度と反応基準");
-      notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。"));
-      if(useCI)notes.push(t("Bars show 95% t intervals across participants for n ≥ 2.","n ≥ 2 では参加者間の95%信頼区間（t 分布）を表示。"));
-      if(table||p.kind!=="indices")notes.push(t("H and FA are observed hit and false alarm rates.","H と FA は補正前のヒット率と誤警報率。"));
+      title=table?t("Signal Detection Measures","信号検出指標","信号检测指标"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率","命中率与虚报率"):
+        p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点","ROC 空间中的操作点"):t("Sensitivity and Response Criterion","感度と反応基準","敏感性与反应判准");
+      notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。","先计算每位参与者的指标，再等权平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。","合并各条件内的全部试次。"));
+      if(useCI)notes.push(t("Bars show 95% t intervals across participants for n ≥ 2.","n ≥ 2 では参加者間の95%信頼区間（t 分布）を表示。","当 n ≥ 2 时，误差线表示基于参与者间变异和 t 分布计算的 95% 置信区间。"));
+      if(table||p.kind!=="indices")notes.push(t("H and FA are observed hit and false alarm rates.","H と FA は補正前のヒット率と誤警報率。","H 和 FA 分别表示未经校正的命中率和虚报率。"));
       if(table||p.kind==="indices")notes.push(c.correction==="loglinear"?
-        t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。"):
-        t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。"));
-      if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。"));
+        t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。","四格计数各加 0.5 后，按等方差正态模型计算 d′ 和 c。"):
+        t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。","按等方差正态模型用未经校正的比率计算 d′ 和 c。"));
+      if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。","每个点代表一个条件。对角线表示 H = FA。"));
       headers.push(...(c.id?["n"]:[]),"H","FA","d′","c");
       rows=a.cells.map(s=>[...rowNames(s),...(c.id?[String(s.n)]:[]),fmt(s.h),fmt(s.f),fmt(s.d.mean),fmt(s.c.mean)]);
       const summary=v=>[v.mean,v.lo,v.hi];
@@ -2335,9 +2365,10 @@ h2{font-size:18px;font-weight:600}
         ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction])];
     }
     numeric.forEach((row,i)=>row.push(i===0?"data":p.example?"simulated":"imported"));
-    title=p.title[j].trim()||title;
-    if(p.note[j].trim())notes.push(p.note[j].trim());
-    const note=t("Note. ","注．")+notes.join(t(" ",""));
+    title=custom(p.title)||title;
+    const extra=custom(p.note);
+    if(extra)notes.push(extra);
+    const note=t("Note. ","注．","注：")+notes.join(t(" ","",""));
     return {number,title,note,tag,label,missing,interval,x:label(c.x),y,unit:1,numericStart,numeric,rowNames,
       table:{number,title,note,lang:language,headers,rows,numericStart}};
   }
@@ -2445,7 +2476,8 @@ h2{font-size:18px;font-weight:600}
         config:{...c,binary:c.scale==="probability"}},a,l);
     }
     const {wrap,measure,palettes}=PsyPlot;
-    const slide=p.style==="slide",mixed=p.mode==="mixed",ja=p.lang==="ja",t=(en,jp)=>ja?jp:en;
+    const slide=p.style==="slide",mixed=p.mode==="mixed",ja=p.lang==="ja",zh=p.lang==="zh";
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const w=slide?960:p.width*72/25.4,pad=slide?36:8,s=slide?20:p.fontSize||(w<320?8.5:10.5);
     const colors=palettes[p.palette],ink="#192230",muted="#4c5866",grid="#dce2e6",shapes=[];
     const fail=()=>invalid("The plot is too crowded. Shorten the labels, use fewer conditions, widen the figure or switch to a table.");
@@ -2495,8 +2527,8 @@ h2{font-size:18px;font-weight:600}
       }
       line(left,bottom-size,left,bottom);line(left,bottom,right,bottom);
       line(left,bottom,right,bottom-size,muted,s*.08,true);
-      text(left+size/2,bottom+2.55*s,t("False alarm rate (FA)","誤警報率（FA）"));
-      text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）"),"middle",s,false,ink,-90);
+      text(left+size/2,bottom+2.55*s,t("False alarm rate (FA)","誤警報率（FA）","虚报率（FA）"));
+      text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）","命中率（H）"),"middle",s,false,ink,-90);
       let cursor=legendBelow?bottom+3.8*s:bottom-(size+legendH)/2;
       a.cells.forEach((cell,i)=>{
         point(left+cell.f*size,bottom-cell.h*size,i);
@@ -2511,8 +2543,8 @@ h2{font-size:18px;font-weight:600}
       contentBottom=legendBelow?cursor:bottom+3.4*s;
     }else{
       const rates=p.kind==="rates",log=isRatio(p.config);
-      const panels=mixed?[[null,l.y]]:rates?[["h",t("Hit rate","ヒット率")],["f",t("False alarm rate","誤警報率")]]:
-        [["d",t("Sensitivity (d′)","感度（d′）")],["c",t("Criterion (c)","反応基準（c）")]];
+      const panels=mixed?[[null,l.y]]:rates?[["h",t("Hit rate","ヒット率","命中率")],["f",t("False alarm rate","誤警報率","虚报率")]]:
+        [["d",t("Sensitivity (d′)","感度（d′）","敏感性（d′）")],["c",t("Criterion (c)","反応基準（c）","判准（c）")]];
       const values=l.table.rows.map(row=>row.slice(l.numericStart).join("  "));
       const textWidth=mixed?Math.max(...values.map(x=>measure(x,s*.9)),measure(l.interval,s*.9,true)):0;
       const numericWidth=mixed&&w>=395&&textWidth<w*.35?textWidth+s*1.5:0;
@@ -2524,7 +2556,7 @@ h2{font-size:18px;font-weight:600}
       if(panelWidth<5*s)fail();
       const titles=panels.map(([key,title])=>{
         const available=panelWidth+1.6*s;
-        if(!mixed&&!ja&&measure(title,s,true)>available&&title.includes(" ("))
+        if(!mixed&&!ja&&!zh&&measure(title,s,true)>available&&title.includes(" ("))
           return title.split(/ (?=\()/);
         return wrap(title,s,available,true);
       });
@@ -2541,7 +2573,7 @@ h2{font-size:18px;font-weight:600}
         cursor+=rowH;
         return y;
       });
-      if(numericWidth)text(w-pad,start-1.24*s,l.interval?t("Estimate  ","推定値  ")+l.interval:t("Estimate","推定値"),"end",s*.9,true);
+      if(numericWidth)text(w-pad,start-1.24*s,l.interval?t("Estimate  ","推定値  ","估计值  ")+l.interval:t("Estimate","推定値","估计值"),"end",s*.9,true);
       panels.forEach(([key],j)=>{
         const x0=left+(stacked?0:j*(gap+panelWidth)),x1=x0+panelWidth;
         const dy=stacked?j*(plotHeight+headerH+2.45*s):0;
@@ -2653,8 +2685,8 @@ h2{font-size:18px;font-weight:600}
     for(const key of ["r","w","h","width","weight","size"])if(key in s)shape[key]=k*s[key];
     return shape;
   }
-  function panels(p,b){
-    const ja=p.lang==="ja",j=Number(ja),slide=p.style==="slide";
+  function panels(p,b,analyses=[]){
+    const zh=p.lang==="zh",ja=p.lang==="ja",j=Number(ja),slide=p.style==="slide";
     const count=b.items.length;
     if(!count)throw Error("Choose Add to panels in Figure view to arrange figures here.");
     const columns=Math.min(count,b.columns),rows=Math.ceil(count/columns);
@@ -2666,10 +2698,11 @@ h2{font-size:18px;font-weight:600}
     const groupedWarnings=new Map();
     const letter=i=>String.fromCharCode(65+i);
     const cells=b.items.map((item,i)=>{
-      const q={...item,lang:p.lang,style:"paper",view:"figure",palette:p.palette,grid:p.grid,
+      const q={...item,lang:p.lang,...(zh?{zhText:p.zhText}:{}),style:"paper",view:"figure",palette:p.palette,grid:p.grid,
         width:Math.max(80,cellWidth*25.4/72),fontSize:slide?14:p.fontSize||null,precision:p.precision};
       try{
-        const a=analyze(q),l=labels(q,a);
+        // Only reuse analyses from the same refresh for the translated preview.
+        const a=analyses[i]??(analyses[i]=analyze(q)),l=labels(q,a);
         const fig=draw(q,a,l);
         if(l.missing?.length)missing.push(letter(i)+" · "+l.missing.join(" / "));
         for(const warn of [...(q.sourceWarnings||[]),...(a.warnings||[])]){
@@ -2678,15 +2711,16 @@ h2{font-size:18px;font-weight:600}
         }
         const heading=letter(i)+"   "+l.title;
         titles.push(PsyPlot.wrap(heading,s,cellWidth-3,true));
-        if(l.note.trim())notes.push("("+letter(i)+") "+l.note.replace(/^(Note\.\s*|注[.．]\s*)/,""));
+        if(l.note.trim())notes.push("("+letter(i)+") "+l.note.replace(/^(Note\.\s*|注[.．：]\s*)/,""));
         return fig;
       }catch(e){throw Error("Panel "+letter(i)+" · "+e.message+" Try a single column or a wider layout.");}
     });
     for(const [warn,ids] of groupedWarnings)warnings.push([...ids].join(",")+" · "+warn);
-    const title=b.title[j]||(ja?"複数パネルの図":"Figure Panels");
-    for(const [pair,name] of [[b.title,"Shared title"],[b.note,"Shared note"]])if(pair[1-j]&&!pair[j])missing.push(name);
-    const note=(!notes.length&&!b.note[j])?"":(ja?"注．":"Note. ")+[...notes,b.note[j]].filter(Boolean).join(ja?"　":" ");
-    const number=(ja?"図":"Figure ")+b.number;
+    const title=zh?(p.zhText(...b.title)||"多面板图"):b.title[j]||(ja?"複数パネルの図":"Figure Panels");
+    for(const [pair,name] of [[b.title,"Shared title"],[b.note,"Shared note"]])if(!zh&&pair[1-j]&&!pair[j])missing.push(name);
+    const extra=zh?p.zhText(...b.note):b.note[j];
+    const note=(!notes.length&&!extra)?"":(zh?"注：":ja?"注．":"Note. ")+[...notes,extra].filter(Boolean).join(ja||zh?"　":" ");
+    const number=(zh?"图 ":ja?"図":"Figure ")+b.number;
     const shapes=[];
     function write(text,x,y,size,bold){
       shapes.push({type:"text",text,x,y,size,align:"start",color:"#192230",bold,angle:0,width:PsyPlot.measure(text,size,bold)*1.05+1});
@@ -3572,6 +3606,10 @@ h2{font-size:18px;font-weight:600}
   }
   function filename(p){return (p.name.replace(/[\\/:*?"<>|]/g,"_").slice(0,70)||"PsyFig")+(p.example?"_DEMO":"");}
   async function run(cmd,p,a,l,s) {
+    // Screen-only translations must never enter an exported file.
+    if(!["en","ja"].includes(p.lang) || (s && s.lang!==p.lang) ||
+       (l?.table && l.table.lang!==p.lang) || l?.previewOnly)
+      throw Error("Only English and Japanese output is available. Check the selected language.");
     const prefix=filename(p);
     const number=p.view==="panels"?p.board.number:p.number;
     const stem=prefix+"_"+p.view+number+"_"+p.lang+"_"+p.style;
@@ -3651,6 +3689,81 @@ h2{font-size:18px;font-weight:600}
 
 </script>
 <script>
+// SPDX-License-Identifier: GPL-3.0-only
+// A reading aid only. Never store this dictionary or the temporary scene in a project.
+(() => {
+  "use strict";
+  const lexicon=new Map(Object.entries({
+    "Retention interval":"保持间隔","Modality":"感觉通道","Immediate":"即时",
+    "1 day":"1 天后","1 week":"1 周后","Visual":"视觉","Auditory":"听觉",
+    "Vividness rating (1–7)":"鲜明度评分（1–7）","Cue type":"线索类型",
+    "Neutral":"中性","Emotional":"情绪性","Involuntary recall rate":"非随意回忆率",
+    "Condition":"条件","Group":"组别","Signal":"信号","Absent":"无","Present":"有",
+    "Low":"低","High":"高","Response":"反应","False recognition rate":"虚再认率",
+    "Hit rate":"命中率","Confidence rating":"信心评分","Response time (ms)":"反应时（ms）",
+    "Congruent":"一致","Incongruent":"不一致","Accuracy":"正确率","Score":"得分",
+    "Estimate":"估计值","Term":"模型项","Interaction":"交互作用","Contrast":"对比",
+    "Time":"时间","Control":"对照组","Experimental":"实验组","Value":"数值",
+    "Baseline":"基线","Pretest":"前测","Posttest":"后测","Level":"水平",
+    "Training":"训练","Training × time":"训练 × 时间","Related":"相关","Distinctive":"独特",
+    "Experimental Procedure":"实验流程",
+    "Participants are randomly assigned to one study condition.":"参与者被随机分配至一种学习条件。",
+    "Instructions":"指导语","Read words":"阅读单词","Hear words":"听单词",
+    "24 items":"24 个词","Distractor task":"干扰任务","2 min":"2 分钟",
+    "Recognition test":"再认测验","24 old and 24 new words":"旧词和新词各 24 个",
+    "Time Course of a Trial":"单次试验流程","Fixation":"注视点","Prime":"启动刺激",
+    "Blank":"空屏","Target":"目标刺激","Response window":"反应窗口",
+    "Predicted Recall by Delay and Study Strategy":"不同保持间隔和学习策略下的预测回忆率",
+    "Predicted recall (%)":"预测回忆率（%）","Retrieval":"提取练习","Restudy":"重复学习",
+    "Recognition Across Three Conditions":"三种条件下的再认表现",
+    "Reaction time":"反应时","Response time":"反应时","Reaction time (ms)":"反应时（ms）",
+    "False alarm rate":"虚报率","False memory":"错误记忆","Mental imagery":"心理意象",
+    "Involuntary memory":"非随意记忆","Recall":"回忆","Recognition":"再认",
+    "Vividness":"鲜明度","Memory":"记忆","Delay":"延迟","Session":"场次",
+    "Test":"测验","Trial":"试次","Mean":"均值","Standard deviation":"标准差",
+    "Standard error":"标准误","Pre":"前测","Post":"后测","Treatment":"处理组",
+    "Participant":"参与者","Stimulus":"刺激","Duration":"持续时间"
+  }).map(([term,zh])=>[term.toLowerCase(),zh]));
+
+  function create(){
+    const edits=new Map(), terms=new Map();
+    // Exact matches only. A changed source pair must not inherit an old correction.
+    function zhText(en="",ja=""){
+      en=en.trim();ja=ja.trim();
+      const original=en||ja;
+      if(!original)return "";
+      const key=JSON.stringify([en,ja]);
+      const automatic=lexicon.get(en.toLowerCase().replaceAll("_"," "));
+      const fixed=/^[-−+.0-9/ %]+$/.test(original)||/^[A-Z]\d+$/.test(original)||
+        (en===ja && ["BOOK","PAGE"].includes(en));
+      const value=edits.get(key)??automatic??"";
+      if(!fixed)terms.set(key,{key,en,ja,automatic:automatic||"",value});
+      return value||original;
+    }
+    function render(p,a,board,analyses){
+      terms.clear();
+      const q={...p,lang:"zh",zhText};
+      if(p.view==="panels"){
+        const {l,scene}=PsyStudio.panels(q,board,analyses);
+        return {l:{...l,previewOnly:true},scene};
+      }
+      const l={...PsyStudio.labels(q,a),previewOnly:true};
+      return {l,scene:PsyStudio.draw(q,a,l)};
+    }
+    function edit(key,text){
+      const term=terms.get(key);
+      if(!term)return;
+      const trimmed=text.trim();
+      if(!trimmed||trimmed===term.automatic)edits.delete(key);
+      else edits.set(key,trimmed);
+    }
+    return {render,edit,entries:()=>Array.from(terms.values())};
+  }
+  globalThis.PsyPreview={create};
+})();
+
+</script>
+<script>
 (function(){
   "use strict";
   const $=id=>document.getElementById(id);
@@ -3692,6 +3805,9 @@ h2{font-size:18px;font-weight:600}
   const viewOpts=[["figure","Figure","figure"],["table","Table","table"],["data","Data","data"]];
   const styleOpts=[["paper","Journal","file"],["slide","Slides","slide"]];
   const langOpts=[["en","EN"],["ja","日本語"]];
+  const reading=PsyPreview.create();
+  let readChinese=false;
+  const outputName=()=>p.lang==="ja"?"日本語":"English";
   let p=PsyData.example("imagery"), analysis, labels, scene, page=0, dirty=false;
   let board=PsyStudio.board(), boardDirty=false, editing=-1;
   function pendingPanel(){
@@ -3909,6 +4025,46 @@ h2{font-size:18px;font-weight:600}
     $("preview").innerHTML=htmlTable(["#",...keys],rows)+'<div id="page"><button id="prev" '+(page?"":"disabled")+'>Previous</button> '+(start+1)+'–'+stop+' / '+p.rows.length+' <button id="next" '+(stop>=p.rows.length?"disabled":"")+'>Next</button></div>';
     for(const [id,n] of [["prev",-1],["next",1]])$(id).onclick=()=>{page+=n;dataView();$("preview").scrollTop=0;};
   }
+  function sheet(l,s,extra){
+    const article=p.style==="paper" && (p.view==="figure"||p.view==="panels");
+    const prefix=article?'<p class="figure-no">'+esc(l.number)+'</p><p class="figure-title">'+esc(l.title)+'</p>':"";
+    const suffix=article&&l.note?'<p class="caption">'+esc(l.note).replace(/^Note\./,"<i>Note.</i>")+'</p>':"";
+    return '<article lang="'+(s.lang==="zh"?"zh-CN":s.lang)+'" class="sheet '+p.style+' '+extra+'" style="--points:'+s.w+';--print-width:'+s.w+'pt">'+prefix+PsyPlot.svg(s)+suffix+'</article>';
+  }
+  function renderPreview(panelAnalyses){
+    // Keep the formal scene for downloads and native printing, even in reading mode.
+    const formal=sheet(labels,scene,"output-sheet"+(labels.missing.length?" incomplete":""));
+    if(!readChinese)return formal;
+    let translated="",problem="";
+    try{
+      const result=reading.render(p,analysis,board,panelAnalyses);
+      translated=sheet(result.l,result.scene,"reading-sheet");
+    }catch{
+      // A long local label must never prevent exporting the original.
+      problem="Chinese text does not fit. Showing the original. Try shorter terms.";
+    }
+    const entries=reading.entries(),unknown=entries.filter(item=>!item.value).length;
+    const detail=problem||(unknown?"Untranslated · "+unknown:"");
+    const bar='<div class="reading-info" role="status"><span>Preview only · Export in <b>'+outputName()+'</b></span>'+
+      (detail?'<span>'+detail+'</span>':"")+
+      (entries.length?'<button type="button" id="editReading">Edit preview terms</button>':"")+'</div>';
+    return bar+translated+formal;
+  }
+  function editReading(){
+    const entries=reading.entries().sort((a,b)=>Number(!!a.value)-Number(!!b.value));
+    show("Edit preview terms",'<p class="note">Edit the Chinese preview for matching terms in this tab. Leave a field blank to restore the automatic translation or original text. Edits disappear on reload and stay out of exports and saved projects.</p>'+
+      '<div class="gloss-row"><b>Source</b><b>Chinese preview</b></div>'+
+      entries.map(({en,ja,value})=>{
+        const source=en||ja;
+        return '<label class="gloss-row"><span>'+esc(source)+
+          (en&&ja&&en!==ja?'<small lang="ja">'+esc(ja)+'</small>':"")+
+          '</span><input lang="zh-CN" maxlength="512" placeholder="Keep original" value="'+esc(value)+'"></label>';
+      }).join("")+'<div class="actions"><button class="primary" id="applyReading">Apply to preview</button></div>');
+    $("applyReading").onclick=()=>{
+      $("dialogBody").querySelectorAll(".gloss-row input").forEach((input,i)=>reading.edit(entries[i].key,input.value));
+      dialog.close();refresh();
+    };
+  }
   function refresh(){
     const panels=p.view==="panels",design=p.mode==="design";
     $("projectName").textContent=p.name;
@@ -3921,7 +4077,10 @@ h2{font-size:18px;font-weight:600}
     const preview=$("preview"), data=p.view==="data";
     preview.className=data?"raw":p.style==="slide"?"deck":(panels||p.view==="figure")?"printed":"";
     preview.style.setProperty("--max",p.style==="slide"?"1180px":Math.min(960,Math.max(510,p.width*5.2))+"px");
+    const panelAnalyses=[];
     const notes=panels?[]:[...p.sourceWarnings];
+    $("reading").hidden=data;
+    $("reading").setAttribute("aria-pressed",String(readChinese));
     if(panels&&pendingPanel())notes.push("Panel "+panelID(editing)+" has pending changes. Return to Figure and click Update panel.");
     analysis=labels=scene=null;
     try{
@@ -3930,7 +4089,7 @@ h2{font-size:18px;font-weight:600}
           preview.innerHTML='<div class="sheet empty"><h2>Combine figures</h2><p class="note">Click Add to panels in Figure view, or open a saved project on the left. Combine up to four figures in one language and layout.</p><button class="primary" id="backToFigure">Back to figure</button></div>';
           $("backToFigure").onclick=()=>{p.view="figure";refresh();};
         }else{
-          const result=PsyStudio.panels(p,board);
+          const result=PsyStudio.panels(p,board,panelAnalyses);
           analysis=result.a;labels=result.l;scene=result.scene;
         }
       }else analysis=PsyStudio.analyze(p);
@@ -3950,16 +4109,14 @@ h2{font-size:18px;font-weight:600}
         if(!data){
           scene??=PsyStudio.draw(p,analysis,labels);
           notes.push(...PsyJournals.audit(p,scene));
-          const article=p.style==="paper" && (p.view==="figure"||panels);
-          const prefix=article?'<p class="figure-no">'+esc(labels.number)+'</p><p class="figure-title">'+esc(labels.title)+'</p>':"";
-          const suffix=article&&labels.note?'<p class="caption">'+esc(labels.note).replace(/^Note\./,"<i>Note.</i>")+'</p>':"";
-          preview.innerHTML='<article lang="'+p.lang+'" class="sheet '+p.style+'" style="--points:'+scene.w+';--print-width:'+scene.w+'pt">'+prefix+PsyPlot.svg(scene)+suffix+'</article>';
+          preview.innerHTML=renderPreview(panelAnalyses);
         }
       }
     }catch(e){
       if(!data)preview.innerHTML='<div class="message error">'+esc(e.message)+'</div>';
       else notes.push(e.message);
     }
+    $("reading").disabled=!scene&&!readChinese;
     if(data)dataView();
     $("warnings").innerHTML=notes.length?'<div class="message">'+notes.map(esc).join("<br>")+'</div>':"";
     let info=[];
@@ -4047,6 +4204,7 @@ h2{font-size:18px;font-weight:600}
     show("Using PsyFig",'<h3>Choose a starting point</h3>'+
       '<p class="note">Open New to try a simulated study. For an experimental diagram, start blank or edit the example. Give blank screens their own duration in a timeline. Prediction figures always identify the values as hypothetical.</p>'+
       '<h3>Prepare your data</h3><p class="note">Import a UTF-8 CSV, TSV or Excel workbook, or paste rows with a header. Use a unique anonymous ID for each participant. Each row can be one trial or a per-person mean for a condition.</p>'+
+      '<h3>Chinese preview</h3><p class="note">EN and 日本語 set the output language. Chinese preview translates built-in captions and familiar terms offline. Choose Edit preview terms to fill gaps. The translations apply only to this tab until reload. Switch off the preview to check the actual layout.</p>'+
       htmlTable(["participant_id","condition","score"],[["P01","pre","4"],["P01","post","6"],["P02","pre","3"],["P02","post","4"]])+
       '<h3>Check the units</h3><p class="note">Map the columns and choose the design. For binary data, check what 1 means. You need trials in which the event did not happen to estimate an occurrence rate. Validity flags accept 1/0 or TRUE/FALSE. Missing measurements are never filled with zeros.</p>'+
       '<h3>Interpret the figure</h3><p class="note">PsyFig computes a mean per participant and condition, then gives each participant equal weight. The default intervals for means use the t distribution. For paired differences, subtraction happens within each person first. Check values shows the numbers behind your figure.</p>'+
@@ -4214,6 +4372,7 @@ h2{font-size:18px;font-weight:600}
   function exportMenu(){
     let html="";
     const missing=labels?.missing.length, data=p.view==="data",panels=p.view==="panels";
+    if(!data)html+='<p class="export-language">Output language · <b>'+outputName()+'</b>'+(readChinese?" · Chinese preview excluded":"")+'</p>';
     if(panels&&pendingPanel())html+='<p class="message">The layout still uses the last saved version of panel '+panelID(editing)+'.</p>';
     if(!data&&missing)html+='<p class="message">'+(panels?"Translate the missing panel labels or shared title first.":"Add missing titles, notes or terms in this language first.")+'</p>'+(panels?"":entry("edit","Edit labels","Review translations","edit"));
     if(!data&&!scene&&!missing)html+='<p class="message">Resolve the preview errors before exporting.</p>';
@@ -4277,6 +4436,14 @@ h2{font-size:18px;font-weight:600}
     }catch(e){error(e);}
   };
   $("close").onclick=()=>dialog.close();
+  $("reading").onclick=()=>{
+    readChinese=!readChinese;
+    $("viewport").scrollTop=0;
+    refresh();
+  };
+  $("preview").addEventListener("click",event=>{
+    if(event.target.closest("#editReading"))editReading();
+  });
   $("review").onclick=review;
   $("export").onclick=exportMenu;
   window.addEventListener("beforeunload",event=>{if(dirty||boardDirty){event.preventDefault();event.returnValue=true;}});

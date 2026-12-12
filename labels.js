@@ -34,15 +34,15 @@
       const known=((p.example&&p.example!=="simulation")||general.has(k))&&Object.hasOwn(terms,k);
       const signal=p.example==="recognition" && c.filter==="signal" && k===c.level;
       const value=Object.hasOwn(p.labels,k)?p.labels[k]:known?terms[k]:
-        signal && k==="0"?["Absent","なし"]:signal && k==="1"?["Present","あり"]:[k,fixed(k)?k:""];
+        signal && k==="0"?["Absent","なし"]:signal && k==="1"?["Present","あり"]:[/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(k)?"":k,fixed(k)?k:""];
       return [k,...value];
     });
   }
   function build(p,a,language=p.lang) {
-    const ja=language==="ja", j=Number(ja);
-    const t=(en,jp)=>ja?jp:en;
+    const zh=language==="zh", ja=language==="ja", j=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const rows=entries(p,a);
-    const dict=new Map(rows.map(row=>[row[0],row[j+1]||row[0]]));
+    const dict=new Map(rows.map(row=>[row[0],zh?p.zhText(row[1]||(!row[2]?row[0]:""),row[2]):row[j+1]||row[0]]));
     const label=key=>dict.get(key)??key;
     const c=p.config, model=p.mode==="model", diff=p.kind==="diff";
     const scatter=p.kind==="scatter",rain=p.kind==="rain";
@@ -50,45 +50,46 @@
     const x=label(c.x), y=label(keyFor(p)), series=label(c.group);
     const unit=diff&&c.binary?100:1;
     const contrast=diff?label(a.xLevels[1])+" − "+label(a.xLevels[0]):"";
-    const type=table?t("Table ","表"):t("Figure ","図");
-    const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差"):y;
-    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間"):t("95% CI","95%信頼区間");
+    const type=table?t("Table ","表","表 "):t("Figure ","図","图 ");
+    const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差",c.binary?"差值（百分点）":"差值"):y;
+    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間","95% 可信区间"):t("95% CI","95%信頼区間","95% 置信区间");
     let defaultTitle;
-    if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）");
-    else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）");
+    if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）",y+"的配对差值（"+contrast+"）");
+    else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）","按"+x+"划分的"+y);
     else defaultTitle=t(y+" by "+x.toLowerCase()+(series?" and "+series.toLowerCase():""),
-      x+(series?"と"+series:"")+"別の"+y);
+      x+(series?"と"+series:"")+"別の"+y,"不同"+x+(series?"和"+series:"")+"下的"+y);
     if(p.example==="imagery" && c.y==="vividness" && c.x==="delay" && c.group==="modality" && !diff && !Object.keys(p.labels).length)
-      defaultTitle=t("Imagery Vividness by Retention Interval and Modality","保持間隔と感覚モダリティ別のイメージ鮮明度");
-    if(!ja && !diff && !model && p.example==="recognition" && c.x==="condition"&&c.group==="group"&&!Object.keys(p.labels).length){
+      defaultTitle=t("Imagery Vividness by Retention Interval and Modality","保持間隔と感覚モダリティ別のイメージ鮮明度","不同"+x+"和"+series+"下的"+(y==="鲜明度评分（1–7）"?"意象鲜明度":y));
+    if(!zh && !ja && !diff && !model && p.example==="recognition" && c.x==="condition"&&c.group==="group"&&!Object.keys(p.labels).length){
       if(keyFor(p)==="false_rate") defaultTitle="False Recognition Rate by Condition and Group";
       if(keyFor(p)==="hit_rate") defaultTitle="Hit Rate by Condition and Group";
     }
-    if(scatter)defaultTitle=t(x+" and "+y,x+"と"+y+"の関連");
-    const title=p.title[j].trim()||defaultTitle;
-    const tag=p.example?t("Simulated data","シミュレーションデータ"):"";
+    if(scatter)defaultTitle=t(x+" and "+y,x+"と"+y+"の関連",x+"与"+y+"的关系");
+    const title=(zh?p.zhText(...p.title):p.title[j].trim())||defaultTitle;
+    const tag=p.example?t("Simulated data","シミュレーションデータ","模拟数据"):"";
     const notes=[];
-    if(tag)notes.push(tag+t(".","。"));
-    if(model)notes.push(c.interval==="cri"?t("Supplied model estimates and 95% credible intervals.","外部モデルによる推定値と95%信用区間。"):t("Supplied model estimates and 95% confidence intervals.","外部モデルによる推定値と95%信頼区間。"));
+    if(tag)notes.push(tag+t(".","。","。"));
+    if(model)notes.push(c.interval==="cri"?t("Supplied model estimates and 95% credible intervals.","外部モデルによる推定値と95%信用区間。","导入的模型估计值及其 95% 可信区间。"):t("Supplied model estimates and 95% confidence intervals.","外部モデルによる推定値と95%信頼区間。","导入的模型估计值及其 95% 置信区间。"));
     else {
-      if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。"));
-      if(c.filter)notes.push(label(c.filter)+t(": ","：")+label(c.level)+t(".","。"));
-      if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。"));
-      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。"));
-      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。"));
+      if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。","配对差值（"+contrast+"）"+(unit===100?"，单位为百分点":"")+"。"));
+      if(c.filter)notes.push(label(c.filter)+t(": ","：","：")+label(c.level)+t(".","。","。"));
+      if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。","每个系列内，每位参与者贡献一对均值，用于计算皮尔逊相关系数和最小二乘拟合线。省略无法计算的统计量。"));
+      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。","点表示个人均值，箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。高斯核密度只显示观测范围，最大宽度统一。"));
+      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。","箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。点表示个人均值。"));
       else {
-        if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。"));
-        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。"));
-        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。"):
-          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。"));
-        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。"));
+        if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。","细线连接同一参与者的观测值。"));
+        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。","小点表示每位参与者的均值。"));
+        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。","各参与者配对差值的均值及其 95% 置信区间（t 分布）。"):
+          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。","各条件下参与者等权均值及其 95% 置信区间（t 分布）。"));
+        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。","n = 1 时不显示区间。"));
       }
     }
-    if (p.note[j].trim())notes.push(p.note[j].trim());
-    const note=t("Note. ","注．")+notes.join(t(" ",""));
-    const missing=rows.filter(r=>!r[j+1]).map(r=>r[0]);
-    if(!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
-    if(!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
+    const extra=zh?p.zhText(...p.note):p.note[j].trim();
+    if(extra)notes.push(extra);
+    const note=t("Note. ","注．","注：")+notes.join(t(" ","",""));
+    const missing=zh?[]:rows.filter(r=>!r[j+1]).map(r=>r[0]);
+    if(!zh&&!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
+    if(!zh&&!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
     const format=(n,digits=p.precision)=>{
       if(n===null)return "—";
       const scaled=n*unit, rounded=scaled.toFixed(digits);
@@ -102,17 +103,17 @@
         return "["+s.lo*unit+", "+s.hi*unit+"]";
       return "["+format(s.lo,digits)+", "+format(s.hi,digits)+"]";
     }
-    const headers=[diff?t("Contrast","対比"):x,...(series?[series]:[]),...(model?[t("Estimate","推定値")]:["n","M","SD","SE"]),interval];
+    const headers=[diff?t("Contrast","対比","对比"):x,...(series?[series]:[]),...(model?[t("Estimate","推定値","估计值")]:["n","M","SD","SE"]),interval];
     const values=a.cells.map(s=>[diff?contrast:label(s.x),...(series?[label(s.group)]:[]),
       ...(model?[format(s.mean)]:[String(s.n),format(s.mean),format(s.sd),format(s.se)]),
       formatInterval(s)]);
     const number=type+p.number;
     if(scatter){
-      const columns=[series||t("Sample","標本"),"n",t("Mean X","X 平均"),t("Mean Y","Y 平均"),"r",t("Slope","傾き"),t("Intercept","切片")];
-      const estimates=a.cells.map(s=>[s.group?label(s.group):t("All","全体"),String(s.n),...[s.xMean,s.yMean,s.r,s.slope,s.intercept].map(v=>format(v))]);
+      const columns=[series||t("Sample","標本","样本"),"n",t("Mean X","X 平均","X 均值"),t("Mean Y","Y 平均","Y 均值"),"r",t("Slope","傾き","斜率"),t("Intercept","切片","截距")];
+      const estimates=a.cells.map(s=>[s.group?label(s.group):t("All","全体","全部"),String(s.n),...[s.xMean,s.yMean,s.r,s.slope,s.intercept].map(v=>format(v))]);
       const numeric=[["data","x","y","group","n","trials","mean_x","mean_y","pearson_r","slope","intercept","filter","retained_level","validity"],
         ...a.cells.map(s=>[p.example?"simulated":"imported",c.x,c.y,s.group,s.n,s.trials,s.xMean,s.yMean,s.r,s.slope,s.intercept,c.filter,c.level,c.valid])];
-      const legend=table?note+t(" X = "," X＝")+x+t(", Y = ","、Y＝")+y+t(".","。"):note;
+      const legend=table?note+t(" X = "," X＝"," X＝")+x+t(", Y = ","、Y＝","，Y＝")+y+t(".","。","。"):note;
       return {title,number,note:legend,tag,label,missing,series,x,y,unit:1,numericStart:1,numeric,
         table:{number,title,headers:columns,rows:estimates,note:legend,lang:language}};
     }

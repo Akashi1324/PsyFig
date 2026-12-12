@@ -29,11 +29,13 @@ The build replaces the generated HTML file. The example generator replaces only 
 | --- | --- |
 | Controls and project validation | `app.js`, `project.js`, `index.html`, `style.css` |
 | Import and aggregation | `data.js`, `xlsx.js`, `stats.js` |
-| Chart layout and language | `plot.js`, `labels.js`, `distributions.js` |
+| Chart layout and language | `plot.js`, `labels.js`, `distributions.js`, `preview.js` |
 | Experimental diagrams | `design.js`, `design.css` |
 | Signal detection and model estimates | `expert.js` |
 | Panel composition and styles | `studio.js`, `journals.js` |
 | File formats | `export.js`, `word.js`, `slides.js`, `tiff.js` |
+
+For changes to the Chinese preview, check that a temporary correction changes the visible figure, and that printing, exporting and reopening a saved project still use the selected English or Japanese text.
 
 For changes to an estimator, document its assumptions and add a regression test with a known result. Preserve visible warnings for simulated data, hypothetical predictions, missing translations and problematic inputs. Keep the standalone editor offline.
 

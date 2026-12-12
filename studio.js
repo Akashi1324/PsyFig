@@ -63,8 +63,8 @@
     for(const key of ["r","w","h","width","weight","size"])if(key in s)shape[key]=k*s[key];
     return shape;
   }
-  function panels(p,b){
-    const ja=p.lang==="ja",j=Number(ja),slide=p.style==="slide";
+  function panels(p,b,analyses=[]){
+    const zh=p.lang==="zh",ja=p.lang==="ja",j=Number(ja),slide=p.style==="slide";
     const count=b.items.length;
     if(!count)throw Error("Choose Add to panels in Figure view to arrange figures here.");
     const columns=Math.min(count,b.columns),rows=Math.ceil(count/columns);
@@ -76,10 +76,11 @@
     const groupedWarnings=new Map();
     const letter=i=>String.fromCharCode(65+i);
     const cells=b.items.map((item,i)=>{
-      const q={...item,lang:p.lang,style:"paper",view:"figure",palette:p.palette,grid:p.grid,
+      const q={...item,lang:p.lang,...(zh?{zhText:p.zhText}:{}),style:"paper",view:"figure",palette:p.palette,grid:p.grid,
         width:Math.max(80,cellWidth*25.4/72),fontSize:slide?14:p.fontSize||null,precision:p.precision};
       try{
-        const a=analyze(q),l=labels(q,a);
+        // Only reuse analyses from the same refresh for the translated preview.
+        const a=analyses[i]??(analyses[i]=analyze(q)),l=labels(q,a);
         const fig=draw(q,a,l);
         if(l.missing?.length)missing.push(letter(i)+" · "+l.missing.join(" / "));
         for(const warn of [...(q.sourceWarnings||[]),...(a.warnings||[])]){
@@ -88,15 +89,16 @@
         }
         const heading=letter(i)+"   "+l.title;
         titles.push(PsyPlot.wrap(heading,s,cellWidth-3,true));
-        if(l.note.trim())notes.push("("+letter(i)+") "+l.note.replace(/^(Note\.\s*|注[.．]\s*)/,""));
+        if(l.note.trim())notes.push("("+letter(i)+") "+l.note.replace(/^(Note\.\s*|注[.．：]\s*)/,""));
         return fig;
       }catch(e){throw Error("Panel "+letter(i)+" · "+e.message+" Try a single column or a wider layout.");}
     });
     for(const [warn,ids] of groupedWarnings)warnings.push([...ids].join(",")+" · "+warn);
-    const title=b.title[j]||(ja?"複数パネルの図":"Figure Panels");
-    for(const [pair,name] of [[b.title,"Shared title"],[b.note,"Shared note"]])if(pair[1-j]&&!pair[j])missing.push(name);
-    const note=(!notes.length&&!b.note[j])?"":(ja?"注．":"Note. ")+[...notes,b.note[j]].filter(Boolean).join(ja?"　":" ");
-    const number=(ja?"図":"Figure ")+b.number;
+    const title=zh?(p.zhText(...b.title)||"多面板图"):b.title[j]||(ja?"複数パネルの図":"Figure Panels");
+    for(const [pair,name] of [[b.title,"Shared title"],[b.note,"Shared note"]])if(!zh&&pair[1-j]&&!pair[j])missing.push(name);
+    const extra=zh?p.zhText(...b.note):b.note[j];
+    const note=(!notes.length&&!extra)?"":(zh?"注：":ja?"注．":"Note. ")+[...notes,extra].filter(Boolean).join(ja||zh?"　":" ");
+    const number=(zh?"图 ":ja?"図":"Figure ")+b.number;
     const shapes=[];
     function write(text,x,y,size,bold){
       shapes.push({type:"text",text,x,y,size,align:"start",color:"#192230",bold,angle:0,width:PsyPlot.measure(text,size,bold)*1.05+1});

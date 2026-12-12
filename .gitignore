@@ -16,6 +16,8 @@
 !/export.js
 !/journals.js
 !/labels.js
+!/preview.js
+!/test-preview.js
 !/plot.js
 !/project.js
 !/slides.js

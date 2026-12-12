@@ -17,6 +17,17 @@ Make figures and tables for experimental psychology in a single offline HTML fil
 
 The interface is in English. Built-in examples have English and Japanese labels. For your own data, use **Edit labels** to supply or confirm translations. PsyFig flags missing labels before exporting. It does not send your text to a translation service.
 
+## Read in Chinese, publish in English or Japanese
+
+English is the default output. **EN** and **日本語** select the language for the figure, table, caption, slide and print layout. Opening a saved project restores its language.
+
+Choose **Chinese preview** to read titles, axis labels, legends, tables and notes in Simplified Chinese. Try it on the two-panel recognition example. The small bar above the figure shows which language you will export. Turn the preview off to check line breaks and spacing in the publication language.
+
+- Translation runs offline using a built-in glossary and caption templates. Unknown phrases keep their original wording. Check the meaning of study-specific terms.
+- **Edit preview terms** changes matching text in the current tab until you reload or close it. Preview edits stay out of saved projects, panel snapshots and exports.
+- Use **Edit labels** or the diagram editor for publication wording. Imported labels containing Han characters or kana require an explicit English entry before English figure export. A Chinese preview cannot fill a missing publication label.
+- Source and summary CSVs retain their original data values and identifiers.
+
 ## Bring your own data
 
 Select **Import data**. Choose a data type and paste the following rows, or open a UTF-8 CSV, TSV or Excel `.xlsx` file.

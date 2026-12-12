@@ -39,6 +39,9 @@
   const viewOpts=[["figure","Figure","figure"],["table","Table","table"],["data","Data","data"]];
   const styleOpts=[["paper","Journal","file"],["slide","Slides","slide"]];
   const langOpts=[["en","EN"],["ja","日本語"]];
+  const reading=PsyPreview.create();
+  let readChinese=false;
+  const outputName=()=>p.lang==="ja"?"日本語":"English";
   let p=PsyData.example("imagery"), analysis, labels, scene, page=0, dirty=false;
   let board=PsyStudio.board(), boardDirty=false, editing=-1;
   function pendingPanel(){
@@ -256,6 +259,46 @@
     $("preview").innerHTML=htmlTable(["#",...keys],rows)+'<div id="page"><button id="prev" '+(page?"":"disabled")+'>Previous</button> '+(start+1)+'–'+stop+' / '+p.rows.length+' <button id="next" '+(stop>=p.rows.length?"disabled":"")+'>Next</button></div>';
     for(const [id,n] of [["prev",-1],["next",1]])$(id).onclick=()=>{page+=n;dataView();$("preview").scrollTop=0;};
   }
+  function sheet(l,s,extra){
+    const article=p.style==="paper" && (p.view==="figure"||p.view==="panels");
+    const prefix=article?'<p class="figure-no">'+esc(l.number)+'</p><p class="figure-title">'+esc(l.title)+'</p>':"";
+    const suffix=article&&l.note?'<p class="caption">'+esc(l.note).replace(/^Note\./,"<i>Note.</i>")+'</p>':"";
+    return '<article lang="'+(s.lang==="zh"?"zh-CN":s.lang)+'" class="sheet '+p.style+' '+extra+'" style="--points:'+s.w+';--print-width:'+s.w+'pt">'+prefix+PsyPlot.svg(s)+suffix+'</article>';
+  }
+  function renderPreview(panelAnalyses){
+    // Keep the formal scene for downloads and native printing, even in reading mode.
+    const formal=sheet(labels,scene,"output-sheet"+(labels.missing.length?" incomplete":""));
+    if(!readChinese)return formal;
+    let translated="",problem="";
+    try{
+      const result=reading.render(p,analysis,board,panelAnalyses);
+      translated=sheet(result.l,result.scene,"reading-sheet");
+    }catch{
+      // A long local label must never prevent exporting the original.
+      problem="Chinese text does not fit. Showing the original. Try shorter terms.";
+    }
+    const entries=reading.entries(),unknown=entries.filter(item=>!item.value).length;
+    const detail=problem||(unknown?"Untranslated · "+unknown:"");
+    const bar='<div class="reading-info" role="status"><span>Preview only · Export in <b>'+outputName()+'</b></span>'+
+      (detail?'<span>'+detail+'</span>':"")+
+      (entries.length?'<button type="button" id="editReading">Edit preview terms</button>':"")+'</div>';
+    return bar+translated+formal;
+  }
+  function editReading(){
+    const entries=reading.entries().sort((a,b)=>Number(!!a.value)-Number(!!b.value));
+    show("Edit preview terms",'<p class="note">Edit the Chinese preview for matching terms in this tab. Leave a field blank to restore the automatic translation or original text. Edits disappear on reload and stay out of exports and saved projects.</p>'+
+      '<div class="gloss-row"><b>Source</b><b>Chinese preview</b></div>'+
+      entries.map(({en,ja,value})=>{
+        const source=en||ja;
+        return '<label class="gloss-row"><span>'+esc(source)+
+          (en&&ja&&en!==ja?'<small lang="ja">'+esc(ja)+'</small>':"")+
+          '</span><input lang="zh-CN" maxlength="512" placeholder="Keep original" value="'+esc(value)+'"></label>';
+      }).join("")+'<div class="actions"><button class="primary" id="applyReading">Apply to preview</button></div>');
+    $("applyReading").onclick=()=>{
+      $("dialogBody").querySelectorAll(".gloss-row input").forEach((input,i)=>reading.edit(entries[i].key,input.value));
+      dialog.close();refresh();
+    };
+  }
   function refresh(){
     const panels=p.view==="panels",design=p.mode==="design";
     $("projectName").textContent=p.name;
@@ -268,7 +311,10 @@
     const preview=$("preview"), data=p.view==="data";
     preview.className=data?"raw":p.style==="slide"?"deck":(panels||p.view==="figure")?"printed":"";
     preview.style.setProperty("--max",p.style==="slide"?"1180px":Math.min(960,Math.max(510,p.width*5.2))+"px");
+    const panelAnalyses=[];
     const notes=panels?[]:[...p.sourceWarnings];
+    $("reading").hidden=data;
+    $("reading").setAttribute("aria-pressed",String(readChinese));
     if(panels&&pendingPanel())notes.push("Panel "+panelID(editing)+" has pending changes. Return to Figure and click Update panel.");
     analysis=labels=scene=null;
     try{
@@ -277,7 +323,7 @@
           preview.innerHTML='<div class="sheet empty"><h2>Combine figures</h2><p class="note">Click Add to panels in Figure view, or open a saved project on the left. Combine up to four figures in one language and layout.</p><button class="primary" id="backToFigure">Back to figure</button></div>';
           $("backToFigure").onclick=()=>{p.view="figure";refresh();};
         }else{
-          const result=PsyStudio.panels(p,board);
+          const result=PsyStudio.panels(p,board,panelAnalyses);
           analysis=result.a;labels=result.l;scene=result.scene;
         }
       }else analysis=PsyStudio.analyze(p);
@@ -297,16 +343,14 @@
         if(!data){
           scene??=PsyStudio.draw(p,analysis,labels);
           notes.push(...PsyJournals.audit(p,scene));
-          const article=p.style==="paper" && (p.view==="figure"||panels);
-          const prefix=article?'<p class="figure-no">'+esc(labels.number)+'</p><p class="figure-title">'+esc(labels.title)+'</p>':"";
-          const suffix=article&&labels.note?'<p class="caption">'+esc(labels.note).replace(/^Note\./,"<i>Note.</i>")+'</p>':"";
-          preview.innerHTML='<article lang="'+p.lang+'" class="sheet '+p.style+'" style="--points:'+scene.w+';--print-width:'+scene.w+'pt">'+prefix+PsyPlot.svg(scene)+suffix+'</article>';
+          preview.innerHTML=renderPreview(panelAnalyses);
         }
       }
     }catch(e){
       if(!data)preview.innerHTML='<div class="message error">'+esc(e.message)+'</div>';
       else notes.push(e.message);
     }
+    $("reading").disabled=!scene&&!readChinese;
     if(data)dataView();
     $("warnings").innerHTML=notes.length?'<div class="message">'+notes.map(esc).join("<br>")+'</div>':"";
     let info=[];
@@ -394,6 +438,7 @@
     show("Using PsyFig",'<h3>Choose a starting point</h3>'+
       '<p class="note">Open New to try a simulated study. For an experimental diagram, start blank or edit the example. Give blank screens their own duration in a timeline. Prediction figures always identify the values as hypothetical.</p>'+
       '<h3>Prepare your data</h3><p class="note">Import a UTF-8 CSV, TSV or Excel workbook, or paste rows with a header. Use a unique anonymous ID for each participant. Each row can be one trial or a per-person mean for a condition.</p>'+
+      '<h3>Chinese preview</h3><p class="note">EN and 日本語 set the output language. Chinese preview translates built-in captions and familiar terms offline. Choose Edit preview terms to fill gaps. The translations apply only to this tab until reload. Switch off the preview to check the actual layout.</p>'+
       htmlTable(["participant_id","condition","score"],[["P01","pre","4"],["P01","post","6"],["P02","pre","3"],["P02","post","4"]])+
       '<h3>Check the units</h3><p class="note">Map the columns and choose the design. For binary data, check what 1 means. You need trials in which the event did not happen to estimate an occurrence rate. Validity flags accept 1/0 or TRUE/FALSE. Missing measurements are never filled with zeros.</p>'+
       '<h3>Interpret the figure</h3><p class="note">PsyFig computes a mean per participant and condition, then gives each participant equal weight. The default intervals for means use the t distribution. For paired differences, subtraction happens within each person first. Check values shows the numbers behind your figure.</p>'+
@@ -561,6 +606,7 @@
   function exportMenu(){
     let html="";
     const missing=labels?.missing.length, data=p.view==="data",panels=p.view==="panels";
+    if(!data)html+='<p class="export-language">Output language · <b>'+outputName()+'</b>'+(readChinese?" · Chinese preview excluded":"")+'</p>';
     if(panels&&pendingPanel())html+='<p class="message">The layout still uses the last saved version of panel '+panelID(editing)+'.</p>';
     if(!data&&missing)html+='<p class="message">'+(panels?"Translate the missing panel labels or shared title first.":"Add missing titles, notes or terms in this language first.")+'</p>'+(panels?"":entry("edit","Edit labels","Review translations","edit"));
     if(!data&&!scene&&!missing)html+='<p class="message">Resolve the preview errors before exporting.</p>';
@@ -624,6 +670,14 @@
     }catch(e){error(e);}
   };
   $("close").onclick=()=>dialog.close();
+  $("reading").onclick=()=>{
+    readChinese=!readChinese;
+    $("viewport").scrollTop=0;
+    refresh();
+  };
+  $("preview").addEventListener("click",event=>{
+    if(event.target.closest("#editReading"))editReading();
+  });
   $("review").onclick=review;
   $("export").onclick=exportMenu;
   window.addEventListener("beforeunload",event=>{if(dirty||boardDirty){event.preventDefault();event.returnValue=true;}});

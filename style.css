@@ -143,3 +143,20 @@ h2{font-size:18px;font-weight:600}
 @media (max-width:920px){.toolbar,.toolbar .right{justify-content:flex-start}.switch button,#view button,#lang button{font-size:12px;padding:5px 6px}.header-actions{gap:2px}}
 @media (max-width:810px){.header-actions{flex-shrink:1}#controls .row>span:first-child{width:98px}#choose{padding-inline:6px}.project{min-width:0;max-width:100%}.design-edit{white-space:normal}}
 @media print{body,main,#workspace,#viewport,#preview{background:white;display:block;height:auto;max-width:none!important;margin:0;padding:0;overflow:visible}header,aside,.toolbar,footer,dialog,#toast,#warnings{display:none!important}.sheet{padding:0;box-shadow:none;border:0;border-radius:0;width:var(--print-width)}.sheet p{display:none}.sheet svg{width:100%;height:auto}}
+
+/* Reading mode is independent of the language selected for publication. */
+#reading{font-size:13px;color:var(--accent);padding:6px 10px;border:1px solid var(--line);background:#fff}
+#reading:hover,#reading[aria-pressed=true]{background:var(--tint);border-color:#a79fe4}
+#reading[aria-pressed=true]::before{content:"✓";font-weight:600}
+.reading-info{font-size:12px;display:flex;flex-wrap:wrap;align-items:center;gap:5px 14px;color:#4e526d;margin-bottom:9px}
+.reading-info b{color:var(--ink);font-weight:600}
+#editReading{font-size:12px;color:var(--accent);margin-left:auto;padding:3px 6px;text-decoration:underline;text-underline-offset:3px}
+.gloss-row{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:16px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
+.gloss-row small{display:block;color:var(--muted);font-size:12px}
+.gloss-row input{width:100%;min-width:0}
+.reading-sheet,.reading-sheet svg{font-family:Arial,"PingFang SC","Microsoft YaHei",sans-serif}
+.reading-sheet .figure-title{font-style:normal;font-weight:500}
+.export-language{color:var(--accent);background:var(--tint);padding:9px 13px;margin-bottom:8px;border-radius:7px;font-size:13px}
+@media screen{.reading-sheet+.output-sheet{display:none}}
+@media print{.reading-info,.reading-sheet,.output-sheet.incomplete{display:none!important}}
+@media(max-width:1250px){#reading{padding:5px 7px}.toolbar .right{gap:7px}.toolbar{gap:8px}}

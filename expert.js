@@ -13,24 +13,25 @@
       operating:["ROC points","M7 2v22h26M7 24l24-22",[[12,6],[18,12],[26,8]]]
     }
   };
+  // Each entry lists the editor label, English and Japanese output, then Chinese preview text.
   const scales={
-    coefficient:["Coefficient","Coefficient","回帰係数"],
-    logit:["Logit coefficient","Logit coefficient","ロジット係数"],
-    odds:["Odds ratio","Odds ratio","オッズ比"],
-    ratio:["Ratio","Ratio","比"],
-    linear:["Linear predictor","Linear predictor","線形予測子"],
-    probability:["Probability (0–1)","Predicted probability","予測確率"],
-    response:["Response","Predicted response","応答尺度の予測値"],
-    deviation:["Deviation","Random deviation","ランダム効果の偏差"]
+    coefficient:["Coefficient","Coefficient","回帰係数","回归系数"],
+    logit:["Logit coefficient","Logit coefficient","ロジット係数","Logit 系数"],
+    odds:["Odds ratio","Odds ratio","オッズ比","优势比"],
+    ratio:["Ratio","Ratio","比","比值"],
+    linear:["Linear predictor","Linear predictor","線形予測子","线性预测量"],
+    probability:["Probability (0–1)","Predicted probability","予測確率","预测概率"],
+    response:["Response","Predicted response","応答尺度の予測値","预测响应值"],
+    deviation:["Deviation","Random deviation","ランダム効果の偏差","随机效应偏差"]
   };
   const availableScales={fixed:["coefficient","logit","odds","ratio"],mixedPrediction:["response","probability","linear"],random:["deviation","logit"]};
-  const intervalNames={ci:["Confidence","CI","信頼区間"],cri:["Credible","CrI","信用区間"],pi:["Prediction","PI","予測区間"],none:["None","",""]};
+  const intervalNames={ci:["Confidence","CI","信頼区間","置信区间"],cri:["Credible","CrI","信用区間","可信区间"],pi:["Prediction","PI","予測区間","预测区间"],none:["None","","",""]};
   const intervals=kind=>kind==="mixedPrediction"?["ci","cri","pi","none"]:["ci","cri","none"];
   const predictionTargets={
-    unspecified:["Unspecified","Prediction target unspecified.","予測の対象は未指定。"],
-    fixed:["Random effects = 0","Random effects set to zero.","ランダム効果をゼロに設定。"],
-    conditional:["Conditional","Conditional on supplied random effects.","所与のランダム効果を条件とした予測。"],
-    marginal:["Marginal","Averaged over random effects.","ランダム効果の分布について周辺化した予測。"]
+    unspecified:["Unspecified","Prediction target unspecified.","予測の対象は未指定。","未指定预测目标。"],
+    fixed:["Random effects = 0","Random effects set to zero.","ランダム効果をゼロに設定。","随机效应设为零。"],
+    conditional:["Conditional","Conditional on supplied random effects.","所与のランダム効果を条件とした予測。","预测以给定的随机效应为条件。"],
+    marginal:["Marginal","Averaged over random effects.","ランダム効果の分布について周辺化した予測。","预测值按随机效应的分布取平均。"]
   };
   const countKeys=["hit","miss","falseAlarm","correctRejection"];
   const unique=values=>[...new Set(values)];
@@ -281,7 +282,8 @@
       const pair=Object.hasOwn(p.labels,k)?p.labels[k]:
         Object.hasOwn(common,k)?common[k]:
         p.example===p.mode&&Object.hasOwn(demoTerms,k)?demoTerms[k]:
-        [k,/^[.0-9+% /-]+$/.test(k)||p.kind==="random"&&a.xLevels.includes(k)?k:""];
+        [/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(k)?"":k,
+          /^[.0-9+% /-]+$/.test(k)||p.kind==="random"&&a.xLevels.includes(k)?k:""];
       return [k,...pair];
     });
   }
@@ -297,47 +299,53 @@
     return "["+show(cell.lo)+", "+show(cell.hi)+"]";
   }
   function build(p,a,language=p.lang) {
-    const c=p.config,ja=language==="ja",j=Number(ja),t=(en,jp)=>ja?jp:en;
-    const keys=entries(p,a),dict=new Map(keys.map(row=>[row[0],row[j+1]||row[0]]));
+    const c=p.config,ja=language==="ja",zh=p.lang==="zh"&&language==="zh",j=Number(ja);
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en,output=zh?3:j+1;
+    const custom=pair=>zh?p.zhText(pair[0],pair[1]):pair[j].trim();
+    const keys=entries(p,a),dict=new Map();
+    for(const [key,en,jp] of keys){
+      if(zh)dict.set(key,en||jp?p.zhText(en,jp):p.zhText(key,""));
+      else dict.set(key,(ja?jp:en)||key);
+    }
     const label=k=>dict.get(k)??k;
-    const missing=keys.filter(row=>!row[j+1]).map(row=>row[0]);
-    if(!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
-    if(!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
+    const missing=zh?[]:keys.filter(row=>!row[j+1]).map(row=>row[0]);
+    if(!zh&&!p.title[j].trim()&&p.title[1-j].trim())missing.push("Custom title");
+    if(!zh&&!p.note[j].trim()&&p.note[1-j].trim())missing.push("Additional note");
     const table=p.view==="table",mixed=p.mode==="mixed",fmt=n=>format(n,p.precision);
-    const number=(table?t("Table ","表"):t("Figure ","図"))+p.number;
-    const tag=p.example?t("Simulated data","シミュレーションデータ"):"";
-    const notes=tag?[tag+t(".","。")]:[];
-    const rowNames=s=>[...(c.x?[label(s.x)]:[]),...(c.group?[label(s.group)]:[]),...(!c.group&&!c.x?[t("Overall","全体")]:[])];
-    const headers=[...(c.x?[label(c.x)]:[]),...(c.group?[label(c.group)]:[]),...(!c.group&&!c.x?[t("Condition","条件")]:[])];
+    const number=(table?t("Table ","表","表 "):t("Figure ","図","图 "))+p.number;
+    const tag=p.example?t("Simulated data","シミュレーションデータ","模拟数据"):"";
+    const notes=tag?[tag+t(".","。","。")]:[];
+    const rowNames=s=>[...(c.x?[label(s.x)]:[]),...(c.group?[label(s.group)]:[]),...(!c.group&&!c.x?[t("Overall","全体","总体")]:[])];
+    const headers=[...(c.x?[label(c.x)]:[]),...(c.group?[label(c.group)]:[]),...(!c.group&&!c.x?[t("Condition","条件","条件")]:[])];
     const numericStart=headers.length;
     let title,rows,numeric,y="",interval="";
     if(mixed){
       const prediction=p.kind==="mixedPrediction",random=p.kind==="random";
-      title=prediction?t("Mixed-model Predictions","混合効果モデルの予測値"):
-        random?t("Conditional Random Effects","ランダム効果の条件付き推定値"):t("Fixed Effects of the Mixed Model","混合効果モデルの固定効果");
-      y=random&&c.scale==="logit"?t("Deviation (logit)","偏差（ロジット）"):scales[c.scale][j+1];
-      if(c.interval!=="none")interval=c.coverage+"%"+t(" ","")+intervalNames[c.interval][j+1];
-      const names={ci:t("confidence","信頼"),cri:t("credible","信用"),pi:t("prediction","予測")};
-      const intervalText=interval?t(" with "+c.coverage+"% "+names[c.interval]+" intervals", "および"+c.coverage+"%"+names[c.interval]+"区間"):"";
-      notes.push(t("Supplied estimates"+intervalText+".","外部モデルの推定値"+intervalText+"。"));
-      if(prediction)notes.push(predictionTargets[c.target][j+1]);
-      if(random)notes.push(t("Deviations from the fixed effects, ordered by estimate.","固定効果からの偏差を推定値順に表示。"));
-      if(isRatio(c)&&!table)notes.push(t("Log axis. The reference is 1.","対数軸。基準値は1。"));
+      title=prediction?t("Mixed-model Predictions","混合効果モデルの予測値","混合效应模型的预测值"):
+        random?t("Conditional Random Effects","ランダム効果の条件付き推定値","随机效应的条件估计值"):t("Fixed Effects of the Mixed Model","混合効果モデルの固定効果","混合效应模型的固定效应");
+      y=random&&c.scale==="logit"?t("Deviation (logit)","偏差（ロジット）","偏差（Logit）"):scales[c.scale][output];
+      if(c.interval!=="none")interval=c.coverage+"%"+t(" ",""," ")+intervalNames[c.interval][output];
+      const names={ci:"confidence",cri:"credible",pi:"prediction"};
+      const intervalText=interval?t(" with "+c.coverage+"% "+names[c.interval]+" intervals","および"+interval,"及其 "+interval):"";
+      notes.push(t("Supplied estimates"+intervalText+".","外部モデルの推定値"+intervalText+"。","外部模型的估计值"+intervalText+"。"));
+      if(prediction)notes.push(predictionTargets[c.target][output]);
+      if(random)notes.push(t("Deviations from the fixed effects, ordered by estimate.","固定効果からの偏差を推定値順に表示。","相对于固定效应的偏差按估计值排序。"));
+      if(isRatio(c)&&!table)notes.push(t("Log axis. The reference is 1.","対数軸。基準値は1。","采用对数坐标轴，参考值为 1。"));
       headers.push(y,...(interval?[interval]:[]));
       rows=a.cells.map(s=>[...rowNames(s),fmt(s.mean),...(interval?[bounds(s,p.precision)]:[])]);
       numeric=[["term_or_level","group","estimate","lower","upper","kind","scale","interval","coverage_pct","prediction_target"],
         ...a.cells.map(s=>[s.x,s.group,s.mean,s.lo,s.hi,p.kind,c.scale,c.interval,interval?Number(c.coverage):"",prediction?c.target:""])];
     }else{
       const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.n>1);
-      title=table?t("Signal Detection Measures","信号検出指標"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率"):
-        p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点"):t("Sensitivity and Response Criterion","感度と反応基準");
-      notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。"));
-      if(useCI)notes.push(t("Bars show 95% t intervals across participants for n ≥ 2.","n ≥ 2 では参加者間の95%信頼区間（t 分布）を表示。"));
-      if(table||p.kind!=="indices")notes.push(t("H and FA are observed hit and false alarm rates.","H と FA は補正前のヒット率と誤警報率。"));
+      title=table?t("Signal Detection Measures","信号検出指標","信号检测指标"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率","命中率与虚报率"):
+        p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点","ROC 空间中的操作点"):t("Sensitivity and Response Criterion","感度と反応基準","敏感性与反应判准");
+      notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。","先计算每位参与者的指标，再等权平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。","合并各条件内的全部试次。"));
+      if(useCI)notes.push(t("Bars show 95% t intervals across participants for n ≥ 2.","n ≥ 2 では参加者間の95%信頼区間（t 分布）を表示。","当 n ≥ 2 时，误差线表示基于参与者间变异和 t 分布计算的 95% 置信区间。"));
+      if(table||p.kind!=="indices")notes.push(t("H and FA are observed hit and false alarm rates.","H と FA は補正前のヒット率と誤警報率。","H 和 FA 分别表示未经校正的命中率和虚报率。"));
       if(table||p.kind==="indices")notes.push(c.correction==="loglinear"?
-        t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。"):
-        t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。"));
-      if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。"));
+        t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。","四格计数各加 0.5 后，按等方差正态模型计算 d′ 和 c。"):
+        t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。","按等方差正态模型用未经校正的比率计算 d′ 和 c。"));
+      if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。","每个点代表一个条件。对角线表示 H = FA。"));
       headers.push(...(c.id?["n"]:[]),"H","FA","d′","c");
       rows=a.cells.map(s=>[...rowNames(s),...(c.id?[String(s.n)]:[]),fmt(s.h),fmt(s.f),fmt(s.d.mean),fmt(s.c.mean)]);
       const summary=v=>[v.mean,v.lo,v.hi];
@@ -346,9 +354,10 @@
         ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction])];
     }
     numeric.forEach((row,i)=>row.push(i===0?"data":p.example?"simulated":"imported"));
-    title=p.title[j].trim()||title;
-    if(p.note[j].trim())notes.push(p.note[j].trim());
-    const note=t("Note. ","注．")+notes.join(t(" ",""));
+    title=custom(p.title)||title;
+    const extra=custom(p.note);
+    if(extra)notes.push(extra);
+    const note=t("Note. ","注．","注：")+notes.join(t(" ","",""));
     return {number,title,note,tag,label,missing,interval,x:label(c.x),y,unit:1,numericStart,numeric,rowNames,
       table:{number,title,note,lang:language,headers,rows,numericStart}};
   }
@@ -456,7 +465,8 @@
         config:{...c,binary:c.scale==="probability"}},a,l);
     }
     const {wrap,measure,palettes}=PsyPlot;
-    const slide=p.style==="slide",mixed=p.mode==="mixed",ja=p.lang==="ja",t=(en,jp)=>ja?jp:en;
+    const slide=p.style==="slide",mixed=p.mode==="mixed",ja=p.lang==="ja",zh=p.lang==="zh";
+    const t=(en,jp,cn)=>zh?cn:ja?jp:en;
     const w=slide?960:p.width*72/25.4,pad=slide?36:8,s=slide?20:p.fontSize||(w<320?8.5:10.5);
     const colors=palettes[p.palette],ink="#192230",muted="#4c5866",grid="#dce2e6",shapes=[];
     const fail=()=>invalid("The plot is too crowded. Shorten the labels, use fewer conditions, widen the figure or switch to a table.");
@@ -506,8 +516,8 @@
       }
       line(left,bottom-size,left,bottom);line(left,bottom,right,bottom);
       line(left,bottom,right,bottom-size,muted,s*.08,true);
-      text(left+size/2,bottom+2.55*s,t("False alarm rate (FA)","誤警報率（FA）"));
-      text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）"),"middle",s,false,ink,-90);
+      text(left+size/2,bottom+2.55*s,t("False alarm rate (FA)","誤警報率（FA）","虚报率（FA）"));
+      text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）","命中率（H）"),"middle",s,false,ink,-90);
       let cursor=legendBelow?bottom+3.8*s:bottom-(size+legendH)/2;
       a.cells.forEach((cell,i)=>{
         point(left+cell.f*size,bottom-cell.h*size,i);
@@ -522,8 +532,8 @@
       contentBottom=legendBelow?cursor:bottom+3.4*s;
     }else{
       const rates=p.kind==="rates",log=isRatio(p.config);
-      const panels=mixed?[[null,l.y]]:rates?[["h",t("Hit rate","ヒット率")],["f",t("False alarm rate","誤警報率")]]:
-        [["d",t("Sensitivity (d′)","感度（d′）")],["c",t("Criterion (c)","反応基準（c）")]];
+      const panels=mixed?[[null,l.y]]:rates?[["h",t("Hit rate","ヒット率","命中率")],["f",t("False alarm rate","誤警報率","虚报率")]]:
+        [["d",t("Sensitivity (d′)","感度（d′）","敏感性（d′）")],["c",t("Criterion (c)","反応基準（c）","判准（c）")]];
       const values=l.table.rows.map(row=>row.slice(l.numericStart).join("  "));
       const textWidth=mixed?Math.max(...values.map(x=>measure(x,s*.9)),measure(l.interval,s*.9,true)):0;
       const numericWidth=mixed&&w>=395&&textWidth<w*.35?textWidth+s*1.5:0;
@@ -535,7 +545,7 @@
       if(panelWidth<5*s)fail();
       const titles=panels.map(([key,title])=>{
         const available=panelWidth+1.6*s;
-        if(!mixed&&!ja&&measure(title,s,true)>available&&title.includes(" ("))
+        if(!mixed&&!ja&&!zh&&measure(title,s,true)>available&&title.includes(" ("))
           return title.split(/ (?=\()/);
         return wrap(title,s,available,true);
       });
@@ -552,7 +562,7 @@
         cursor+=rowH;
         return y;
       });
-      if(numericWidth)text(w-pad,start-1.24*s,l.interval?t("Estimate  ","推定値  ")+l.interval:t("Estimate","推定値"),"end",s*.9,true);
+      if(numericWidth)text(w-pad,start-1.24*s,l.interval?t("Estimate  ","推定値  ","估计值  ")+l.interval:t("Estimate","推定値","估计值"),"end",s*.9,true);
       panels.forEach(([key],j)=>{
         const x0=left+(stacked?0:j*(gap+panelWidth)),x1=x0+panelWidth;
         const dy=stacked?j*(plotHeight+headerH+2.45*s):0;
