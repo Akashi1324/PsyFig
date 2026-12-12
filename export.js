@@ -8,14 +8,45 @@
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
   function csvBlob(rows){return new Blob([PsyData.csv(rows)],{type:"text/csv;charset=utf-8"});}
+  // Append method information after the original columns. Counts apply to the
+  // whole analysis, not the individual cell in this row. The six row counts
+  // after rows_total are mutually exclusive and sum to the input row count.
+  function metadata(p,a,cell) {
+    const c=p.config,aggregate=c.aggregateY??"mean",ci=c.ciMethod??"t";
+    const bootstrap=ci==="bootstrap" && cell.n>=2;
+    const outsidePair=a.outsidePair??0;
+    return {
+      within_participant:aggregate,
+      trim_fraction_per_tail:aggregate==="trimmed"?0.1:"",
+      min_y_inclusive:c.minY??"",max_y_inclusive:c.maxY??"",
+      ci_method:ci,bootstrap_reps:bootstrap?PsyStats.bootstrapReps(cell.n):"",
+      bootstrap_seed:bootstrap?"0x6d2b79f5":"",
+      binary_event:c.binary?c.eventName??"":"",
+      design:c.design,participant_column:c.id,item_column:c.item,
+      rows_total:p.rows.length,rows_used:a.used,rows_filtered:a.filtered-outsidePair,
+      rows_outside_pair:outsidePair,rows_invalid:a.excluded-(a.outOfRange??0),
+      rows_below_min:a.belowMin??0,rows_above_max:a.aboveMax??0
+    };
+  }
   function numeric(p,a){
     const model=p.mode==="model";
     const diff=p.kind==="diff";
     const kind=model?"supplied_estimate":diff?"paired_difference":"participant_mean";
+    const interval=model?(p.config.interval==="ci"?"supplied_95ci":"supplied_95cri"):
+      p.config.ciMethod==="bootstrap"?"participant_percentile_bootstrap_95ci":
+      p.config.ciMethod==="wilson"?"wilson_95ci":"participant_t_95ci";
     const labels=["data","quantity","measure","condition","series","n","trials","estimate","sd","se","lower","upper","interval","scale","condition_column","series_column","filter_column","retained_level","validity_column"];
-    const rows=a.cells.map(c=>[p.example?"simulated":"imported",kind,p.config.y,c.x,c.group,c.n,c.trials,c.mean,c.sd,c.se,c.lo,c.hi,model?p.config.interval==="ci"?"supplied_95ci":"supplied_95cri":"participant_t_95ci",
-      !model&&p.config.binary?(diff?"proportion_difference":"proportion"):"input_units",
-      p.config.x,p.config.group,p.config.filter,p.config.level,model?"":p.config.valid]);
+    const rows=a.cells.map((c,i)=>{
+      const row=[p.example?"simulated":"imported",kind,p.config.y,c.x,c.group,c.n,c.trials,c.mean,c.sd,c.se,c.lo,c.hi,interval,
+        !model&&p.config.binary?(diff?"proportion_difference":"proportion"):"input_units",
+        p.config.x,p.config.group,p.config.filter,p.config.level,model?"":p.config.valid];
+      if(!model){
+        const details=metadata(p,a,c);
+        if(!i)labels.push(...Object.keys(details));
+        row.push(...Object.values(details));
+      }
+      return row;
+    });
     return csvBlob([labels,...rows]);
   }
   function source(p){
@@ -101,5 +132,5 @@
       }
     }
   }
-  globalThis.PsyExport={run,numeric,png,save};
+  globalThis.PsyExport={run,numeric,png,save,metadata};
 })();

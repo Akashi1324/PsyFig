@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#analysisInfo{width:100%;flex:none;max-width:1090px;margin:0 auto 10px}
+#analysisInfo details,#checkResult details{border:1px solid #dfe2ec;background:#fbfbfe;border-radius:8px;font-size:13px;padding:9px 13px;overflow-wrap:anywhere}
+#analysisInfo summary,#checkResult summary{color:#3c4661;font-variant-numeric:tabular-nums}
+#analysisInfo .table-scroll,#checkResult .table-scroll{max-height:38vh;margin-top:9px}
+#analysisInfo p,#checkResult p{margin:7px 0}
+#contrastSettings{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.flip{display:flex;width:100%;color:var(--ink);justify-content:space-between;font-size:13px;padding:7px 5px;text-align:left}
+.flip span,.weights span{flex:1;white-space:normal;overflow-wrap:anywhere}
+.flip strong{color:var(--accent);font-size:12px;font-weight:500}
+.weights label{display:flex;align-items:center;font-size:12px;gap:7px;margin:5px 0}
+.weights input{max-width:75px;font-size:13px}
+#controls .plan-actions{display:flex;justify-content:space-between;gap:8px}
+#controls .row input:not([type=checkbox]){flex:1}
+#dialogBody .review-form .row{margin:7px 0}
+#dialogBody .review-form input:not([type=checkbox]){flex:1}
+#dialogBody .review-form .actions{flex-wrap:wrap}
+@media print{#analysisInfo{display:none!important}}

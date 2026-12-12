@@ -32,7 +32,13 @@ test("Hautus log-linear adjustment always changes the four counts, leaving obser
   near(v.d.mean,3.3812432591697954);near(v.c.mean,0);
   near(w.d.mean,-11.461457739864747);near(w.c.mean,0);
   p.config.correction="none";
-  assert.throws(()=>run(p),/0 or 1/);
+  const uncorrected=run(p);
+  assert.equal(uncorrected.a.extremes,2);
+  assert.equal(uncorrected.a.cells[1].h,1);
+  assert.equal(uncorrected.a.cells[1].d.mean,null);
+  assert.equal(uncorrected.a.cells[1].c.mean,null);
+  assert.ok(Number.isFinite(uncorrected.a.cells[0].d.mean));
+  assert.match(uncorrected.a.warnings.join(""),/0 or 1/);
 });
 
 test("Trial input supports arbitrary yes/no codes and matches pooled count input",()=>{
@@ -63,8 +69,8 @@ test("SDT means weight each person once and are distinct from pooling over trial
   assert.match(overall.l.note,/pooled/);
 });
 
-test("SDT rejects missing classes, noninteger counts, aliases and invalid project metadata",()=>{
-  for(const [counts,pattern] of [["1,0,0,0",/both signal and noise/],["0,0,3,2",/both signal and noise/],["1,-2,1,2",/nonnegative integers/],["1,2.5,3,2",/nonnegative integers/],["1,,3,2",/empty value/]]){
+test("SDT rejects noninteger counts, empty count fields, aliases and invalid project metadata",()=>{
+  for(const [counts,pattern] of [["1,-2,1,2",/nonnegative integers/],["1,2.5,3,2",/nonnegative integers/],["1,,3,2",/empty value/]]){
     assert.throws(()=>run(imported("sdt",countHeader+"P,A,"+counts)),pattern);
   }
   const p=PsyExpert.example("sdt");
@@ -208,4 +214,118 @@ test("Trial-level recognition data preserve crossed conditions and raw rates",()
     near(s.f,[.25,.2,.3,.1][i]);
   });
   assert.ok(a.cells.every(s=>Number.isFinite(s.d.mean)&&Number.isFinite(s.c.mean)));
+  const [extreme,units,trials,expected]=[46,80,4,1.2816939250283754];
+  assert.equal(a.units,units);assert.equal(a.extremes,extreme);
+  assert.ok(a.cells.every(s=>s.audit.slice(4).every(n=>n===trials)));
+  assert.ok(PsyExpert.diagnostics(p,a).includes(extreme+" / "+units));
+  const rows=summaryRows(p);
+  near(run(PsyExpert.fromSummary(rows,"Restored")).a.cells[1].d.mean,expected);
+  near(run(PsyExpert.fromTotals(rows,"Recalculated")).a.cells[1].d.mean,1.4932733765082258);
+});
+
+require("./studio");
+require("./project");
+const summaryRows=p=>PsyData.readRows(PsyData.parse(PsyData.csv(run(p).l.numeric)));
+
+test("SDT summary import retains means, intervals and flags until explicit pooling",()=>{
+  const source=imported("sdt",countHeader+"P1,A,8,2,1,9\nP2,A,80,20,20,80");
+  source.example="sdt";
+  source.kind="rates";source.view="table";
+  const rows=summaryRows(source);
+  assert.ok(PsyExpert.isSummary(rows));
+  assert.equal(rows[0].group,"");
+  const p=PsyExpert.fromSummary(rows,"Reopened");
+  assert.equal(p.config.input,"summary");assert.equal(p.config.group,"");
+  assert.equal(p.config.aggregate,"participant");assert.equal(p.config.correction,"loglinear");
+  assert.equal(p.kind,"rates");assert.equal(p.view,"table");assert.equal(p.example,"sdt");
+  assert.doesNotMatch(PsyExpert.controls(p),/data-expert="(?:correction|aggregate|input)"/);
+  const copy=PsyProject.restore(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(run(copy).l.numeric,run(source).l.numeric);
+  const broken=structuredClone(copy);
+  broken.rows[0].d_prime="not a number";
+  assert.throws(()=>PsyProject.restore(broken));
+  for(const lang of ["en","ja"])for(const view of ["figure","table"]){
+    const localized={...copy,lang,view};
+    const {a,l}=run(localized);
+    assert.doesNotMatch(PsyPlot.svg(PsyStudio.draw(localized,a,l)),/NaN|Infinity|undefined/);
+  }
+  assert.equal(run(copy).a.participants,null);
+  assert.equal(run(copy).cell.n,2);
+  assert.equal(run(copy).cell.points.length,0);
+  const q=PsyExpert.configure(PsyData.make(rows,"Auto","","sdt"));
+  assert.equal(q.config.input,"summary");
+  q.config.aggregate="pooled";assert.throws(()=>PsyExpert.analyze(q));
+  q.config.input="counts";assert.throws(()=>PsyExpert.validate(q));
+  const pooled=PsyExpert.fromTotals(rows,"Pooled");
+  assert.equal(pooled.example,"sdt");assert.equal(pooled.config.aggregate,"pooled");
+  assert.equal(pooled.config.id,"");assert.equal(pooled.config.group,"");
+  assert.notEqual(run(pooled).cell.d.mean,run(copy).cell.d.mean);
+  assert.equal(run(pooled).cell.d.lo,null);
+  source.config.aggregate="pooled";
+  assert.equal(run(pooled).cell.d.mean,run(source).cell.d.mean);
+});
+
+test("Older SDT exports retain their recorded values without inventing diagnostics",()=>{
+  const p=imported("sdt","hit,miss,fa,cr\n7,3,2,8");
+  const rows=summaryRows(p);
+  for(const key of Object.keys(rows[0]).slice(19,-1))delete rows[0][key];
+  rows[0].d_prime="1.123456789012";
+  const restored=PsyExpert.fromSummary(rows,"Legacy");
+  const {cell,a}=run(restored);
+  assert.equal(cell.d.mean,1.123456789012);
+  assert.equal(a.extremes,null);assert.equal(a.missingNoise,null);
+  assert.equal(restored.config.x,"");assert.equal(restored.config.group,"");
+  assert.equal(restored.config.id,"");assert.equal(a.participants,null);
+  const r=PsyExpert.fromSummary(summaryRows(restored),"Again");
+  assert.equal(run(r).cell.d.mean,cell.d.mean);
+  assert.equal(run(r).a.extremes,null);
+});
+
+test("Missing trials leave only affected estimates blank without changing membership",()=>{
+  const p=imported("sdt",countHeader+"P1,A,2,1,0,0\nP2,A,1,2,2,1\nP1,B,0,0,1,2\nP3,B,1,2,2,1\nP1,C,2,1,1,2");
+  const {a,l}=run(p);
+  assert.equal(a.units,5);assert.equal(a.missingNoise,1);assert.equal(a.missingSignal,1);
+  assert.equal(a.extremes,0);assert.equal(a.participants,3);
+  assert.equal(a.cells[0].n,2);near(a.cells[0].h,.5);assert.equal(a.cells[0].f,null);
+  assert.equal(a.cells[0].d.mean,null);assert.equal(a.cells[0].c.mean,null);
+  assert.equal(a.cells[1].h,null);near(a.cells[1].f,.5);
+  assert.equal(a.cells[0].points.length,2);assert.ok(Number.isFinite(a.cells[2].d.mean));
+  assert.ok(l.table.rows[0].includes("—"));
+  assert.equal(summaryRows(p)[0].false_alarm_rate,"");
+  const restored=PsyExpert.fromSummary(summaryRows(p),"Partial");
+  assert.deepEqual(run(restored).l.numeric,l.numeric);
+  for(const kind of ["rates","indices","operating"])for(const lang of ["en","ja"]){
+    Object.assign(restored,{kind,lang});
+    const {a,l}=run(restored);
+    const scene=PsyExpert.draw(restored,a,l);
+    assert.doesNotMatch(PsyPlot.svg(scene),/NaN|undefined|Infinity/);
+    assert.ok(scene.shapes.some(s=>s.text?.includes("—")));
+    if(kind==="operating")assert.equal(scene.shapes.filter(s=>s.type==="circle"||s.type==="rect").length,4);
+  }
+});
+
+test("SDT diagnostics count each extreme once, show denominators and escape labels and errors",()=>{
+  const p=imported("sdt",countHeader+"<id>,<img>,2,0,0,2\nP2,<img>,1,1,1,1\nP3,<img>,0,2,2,0");
+  const {a}=run(p);
+  assert.equal(a.units,3);assert.equal(a.extremes,2);
+  assert.deepEqual(a.cells[0].audit,[3,2,0,0,2,2,2,2]);
+  const html=PsyExpert.diagnostics(p,a);
+  assert.match(html,/2 \/ 3 \(66\.7%\)/);
+  assert.doesNotMatch(html,/<img>|<id>/);assert.match(html,/&lt;img&gt;/);
+  assert.match(html,/0\.8333/);assert.match(html,/0\.1667/);
+  p.config.id="";
+  assert.match(PsyExpert.diagnostics(p,null),/<details[^>]* open>/);
+  assert.equal(PsyExpert.diagnostics(PsyExpert.example("mixed"),null),"");
+});
+
+test("SDT rejects inconsistent summaries and never recalculates a corrupted export",()=>{
+  const rows=summaryRows(PsyExpert.example("sdt"));
+  for(const [key,value] of [["d_prime",""],["hit_rate","-0.1"],["c_lo95",""],["participants","0"],
+      ["data","imported"],["aggregation","pooled"],["correction","none"],["sdt_kind","random"],["sdt_view","panels"],
+      ["extreme_units","99999"],["group","Extra"],["hit","-12"],["miss","1.1"]]){
+    const invalid=structuredClone(rows);invalid[0][key]=value;
+    assert.throws(()=>PsyExpert.fromSummary(invalid,"Bad summary"),key);
+    assert.throws(()=>PsyExpert.configure(PsyData.make(invalid,"Invalid","","sdt")),key);
+  }
+  assert.throws(()=>PsyExpert.fromSummary([...rows,rows[0]],"Duplicate"));
 });

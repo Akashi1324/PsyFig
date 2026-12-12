@@ -167,3 +167,22 @@ test('100,000 synthetic trials aggregate without spread-argument limits', () => 
   near(s.cells[0].mean, 9.5);
   assert.equal(contrasts(s.cells)[0].mean, 0);
 });
+
+test('non-mean binary summaries and invalid interval methods fail before interpretation', () => {
+  const data = [row('01', 'A', 0), row('02', 'A', 1)];
+  for (const invalid of [{aggregateY:'unknown'}, {ciMethod:'unknown'}, {aggregateY:'median'}, {minY:'0'}]) {
+    assert.throws(() => summarize(data, {...config, binary:true, ...invalid}));
+  }
+  assert.throws(() => describe([.5, 1], 'wilson'), /Wilson/);
+  assert.throws(() => contrasts(summarize(data,config).cells, 'wilson'), /Wilson/);
+});
+
+test('two-person bootstrap limits match the observed range and leave t estimates unchanged', () => {
+  const values = [1,10];
+  const summary = describe(values, 'bootstrap');
+  assert.deepEqual([summary.lo,summary.hi], [1,10]);
+  const standard = describe(values);
+  assert.ok(standard.lo < 1 && standard.hi > 10);
+  for(const key of ['n','mean','sd','se'])assert.equal(summary[key],standard[key]);
+  assert.deepEqual(values,[1,10]);
+});

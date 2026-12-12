@@ -54,9 +54,32 @@ For trial-level data, give each participant a stable anonymous ID across the ent
 | Signal detection | Counts named `hit`, `miss`, `false_alarm`, `correct_rejection` or trial-level `signal` and `response`. Include `participant_id` for participant means. |
 | Mixed-effects results | Supply estimates from an already fitted model. Try `term,estimate,lower,upper`. Check the scale, interval type and prediction target. |
 
+## Try a planned contrast
+
+Choose **New → Planned contrasts · 2 × 2**. The simulated study measures 32 people before and after a task in two modalities. The lines show the four cell means. The estimates below them answer a different question. How much does the change from pretest to posttest depend on modality?
+
+![Simulated changes by modality with the estimated interaction and two simple effects](examples/Contrasts-DEMO-en.svg)
+
+[Japanese slide](examples/Contrasts-DEMO-ja.svg) · [Example analysis plan without observations](examples/Contrasts-DEMO.psyfig-plan.json)
+
+1. For your own data, select **Trials or participant means**. Use an anonymous ID unique across the study. Map factor A to time, factor B to modality and the measure to score. Select **Within subjects** and **Contrasts**. Each person needs all four cells after filtering. A mismatch stops the calculation, even when cell sizes agree.
+2. Check the two subtraction directions. In the demo, the visual change is 11.84375 and the auditory change is 3.96875. Their difference is 7.875. PsyFig calculates this difference within each person before averaging. Choose **Swap** for either factor to reverse its sign. Expand the strip above the figure to check the four means.
+3. Select **Show** for four simple effects, two equally weighted main effects, all seven estimates or a weighted contrast. Custom weights must sum to zero and cannot all be zero. Read the cell names next to each weight. With the initial order, weights of −1, +1, +1, −1 apply to visual pre, visual post, auditory pre and auditory post.
+4. Open **Check values** for coefficients, sample size, standard error and interval endpoints. Binary contrasts are in percentage points. Intervals use participants as the sampling unit and are unadjusted for multiple comparisons. A line crossing or a pair of overlapping cell intervals cannot establish an interaction.
+
+This tool directly supports complete, fully repeated 2 × 2 designs. For incomplete cells, mixed designs, item effects or adjusted comparisons, fit an appropriate model elsewhere and import its contrast estimates and bounds. For examples of comparisons of simple effects, see the [emmeans interaction guide](https://rvlenth.github.io/emmeans/articles/interactions.html).
+
+## Check and reuse an analysis
+
+- **Before plotting**, review what a response of 1 represents, the retained trial type, validity flag and number of usable observations. An overall yes rate can include several trial types. Use a filter for the specific rate you want. The six import modes offer example CSVs. Keep the downloaded filename to preserve the simulation marker.
+- **For response times**, choose a filter value for correct trials or use a validity flag. Enter inclusive limits in the original units. Choose a mean, median, 10% trimmed mean (round down separately at each end) or geometric mean (positive values only) within each person and cell. The final summary weights each person equally. The details strip and summary CSV record exclusions. Source rows remain intact.
+- **For uncertainty**, the default is a participant t interval. The percentile bootstrap resamples participants or their paired contrasts using a fixed seed. It uses 2,000 draws up to 1,000 people, 1,000 up to 10,000 and 500 above that. Wilson intervals require a single independent binary observation per participant. Check independence yourself. Out-of-range intervals trigger a warning and retain their endpoints.
+- **For signal detection**, expand the diagnostics to inspect trials per cell, extreme rates, raw and corrected values, and unavailable estimates. The individual detail view lists up to 500 units, prioritizing missing information. Calculations use all rows that pass the filters. When reopening a PsyFig signal detection summary CSV, choose **Keep estimates** to preserve the original method. Recalculating pooled counts can change d′ and c. Totals cannot reconstruct personal estimates. Reopen the project to edit the source analysis.
+- **For another dataset**, choose **Analysis plan → Save settings**. Import compatible data and choose **Apply plan**. A plan carries mappings, order, filters, labels and contrast directions. Review these fields before sharing. The plan omits observation rows, titles, notes and panels. Check the current caption after applying it. The two-panel example asks before replacing existing panels.
+
 ## What the numbers mean
 
-- **Raw observations.** PsyFig computes a mean for each person in each condition and weights participants equally. Default intervals around condition means use the t distribution across participants. For a paired contrast, it first subtracts within each person. Separate intervals around two means do not test the difference between them.
+- **Raw observations.** By default PsyFig computes a mean for each person in each condition and weights participants equally. Default intervals around condition means use the t distribution across participants. For a paired contrast, it first subtracts within each person. Separate intervals around two means do not test the difference between them.
 - **Distributions and relationships.** Rainclouds omit the density for a constant measure or fewer than three participants. Scatterplots report Pearson correlations and least-squares fits within groups. They describe between-person associations.
 - **Yes/no decisions.** Code the actual response, even on incorrect trials. The default correction adds 0.5 to each of the four counts before computing d′ and c. Displayed hit and false alarm rates stay uncorrected. Averaging individual indices and pooling trials answer different questions. A single criterion yields an operating point, insufficient for an empirical ROC curve or AUC. See [Hautus (1995)](https://doi.org/10.3758/BF03203619) and [Stanislaw & Todorov (1999)](https://doi.org/10.3758/BF03207704).
 - **Model estimates.** Fit the model in your analysis software. PsyFig plots supplied fixed effects, predictions and random deviations on the selected scale. It cannot validate your model assumptions or infer which covariates were held constant.

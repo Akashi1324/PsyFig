@@ -72,13 +72,14 @@
     }
     let top=pad;
     const footSize=slide?15:Math.max(8,size*.88);
-    const foot=slide||table?wrap(l.note,footSize,w-2*pad):[];
+    const lineWidth=p.kind==="contrast"?(w-2*pad-1)/1.05:w-2*pad;
+    const foot=slide||table?wrap(l.note,footSize,lineWidth):[];
     if(!slide&&table){
       write(pad,top+size*.5,l.number,"start",size,ink,true);
       top+=size*1.5;
     }
     if(slide||table) {
-      const titles=wrap(l.title,bold,w-2*pad,true);
+      const titles=wrap(l.title,bold,lineWidth,true);
       for(const str of titles) {
         write(pad,top+bold/2,str,"start",bold,ink,true);
         top+=bold*1.24;
@@ -89,7 +90,7 @@
     let h;
     if(table){
       const {headers,rows}=l.table;
-      let s=slide?20:Math.min(10.5,size);
+      let s=slide?(p.kind==="contrast"&&rows.length>5?16:20):Math.min(10.5,size);
       const grid=[headers,...rows];
       const numericStart=l.numericStart ?? (headers.length-(p.mode==="model"?2:5));
       const widths=()=>headers.map((_,i)=>Math.max(...grid.map((r,k)=>measure(r[i],s,k===0)))+s*.95);

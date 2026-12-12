@@ -38,7 +38,97 @@
   const isRatio=c=>c.scale==="odds"||c.scale==="ratio";
   const invalid=message=>{throw Error(message);};
 
+  const countColumns=["hit","miss","false_alarm","correct_rejection"];
+  const summaryColumns=["condition","group","participants",...countColumns,"hit_rate","false_alarm_rate",
+    "mean_hit_rate_for_z","mean_false_alarm_rate_for_z","d_prime","d_lo95","d_hi95","criterion_c","c_lo95","c_hi95","aggregation","correction"];
+  const auditColumns=["units","extreme_units","missing_signal_units","missing_noise_units","signal_min","signal_max","noise_min","noise_max"];
+  const hasValues=(rows,key)=>key&&rows.some(r=>r[key]?.trim())?key:"";
+  function isSummary(rows) {
+    const r=rows?.[0];
+    return !!r&&(["mean_hit_rate_for_z","mean_false_alarm_rate_for_z"].some(k=>Object.hasOwn(r,k))||
+      (Object.hasOwn(r,"d_prime")&&Object.hasOwn(r,"criterion_c")&&["aggregation","correction","hit_rate"].some(k=>Object.hasOwn(r,k))));
+  }
+  function summaryConfig(rows) {
+    return {input:"summary",x:hasValues(rows,"condition"),group:hasValues(rows,"group"),
+      id:hasValues(rows,"participants"),aggregate:rows[0].aggregation,correction:rows[0].correction};
+  }
+  function fromSummary(rows,name="SDT estimates") {
+    if(!isSummary(rows))invalid("Choose an SDT estimates file exported by PsyFig.");
+    const p=PsyData.make(rows,name,rows[0].data==="simulated"?"sdt":"","sdt");
+    Object.assign(p.config,summaryConfig(rows),{valid:"",signal:"",y:"",reverse:false,
+      signalYes:"1",signalNo:"0",answerYes:"1",answerNo:"0"});
+    countKeys.forEach((k,i)=>p.config[k]=countColumns[i]);
+    p.kind=rows[0].sdt_kind||"indices";p.view=rows[0].sdt_view||"figure";
+    analyze(p);
+    return p;
+  }
+  // Call only after the user chooses to replace the stored estimates with pooled estimates.
+  function fromTotals(rows,name="Pooled SDT counts") {
+    const source=fromSummary(rows,name);
+    const counts=rows.map(r=>Object.fromEntries(["condition","group",...countColumns].map(k=>[k,r[k]])));
+    const p=configure(PsyData.make(counts,name,source.example,"sdt"));
+    p.config.correction=source.config.correction;
+    p.kind=source.kind;p.view=source.view;
+    p.sourceWarnings.push("Recalculated from pooled counts. Individual estimates and intervals cannot be recovered from totals.");
+    return p;
+  }
+  function readSummary(p) {
+    const c=p.config,seen=new Set(),warnings=["Stored estimates and methods. Participant records cannot be reconstructed from this summary."];
+    let trials=0;
+    const cells=p.rows.map((row,i)=>{
+      const n=i+2,fail=()=>invalid("Invalid or inconsistent SDT summary in row "+n+".");
+      if([...summaryColumns,"data"].some(k=>typeof row[k]!=="string")||
+        row.aggregation!==c.aggregate||row.correction!==c.correction||
+        row.data!==(p.example?"simulated":"imported")||row.sdt_kind!==p.rows[0].sdt_kind||
+        (row.sdt_kind!==undefined&&!Object.hasOwn(kinds.sdt,row.sdt_kind))||
+        row.sdt_view!==p.rows[0].sdt_view||(row.sdt_view!==undefined&&!["figure","table"].includes(row.sdt_view)))fail();
+      const x=c.x?field(row,c.x,n):"",group=c.group?field(row,c.group,n):"",key=JSON.stringify([x,group]);
+      if(seen.has(key))fail();
+      seen.add(key);
+      const read=k=>row[k]?.trim()?number(row,k,n):null;
+      const integer=k=>{
+        const v=number(row,k,n);
+        if(!Number.isSafeInteger(v)||v<0)fail();
+        return v;
+      };
+      const totals=countColumns.map(integer),people=c.id?integer("participants"):null;
+      const individual=c.aggregate==="participant",units=individual?people:1;
+      if(people===0||!units)fail();
+      trials+=totals.reduce((sum,v)=>sum+v,0);
+      if(trials>=2**52)fail();
+      const audit=auditColumns.map(k=>row[k]?.trim()?integer(k):null);
+      if(audit[0]===null)audit[0]=units;
+      if(audit[0]!==units||audit.slice(1,4).some(v=>v>units))fail();
+      if(audit.slice(1).some(v=>v!==null)&&audit.slice(1).some(v=>v===null))fail();
+      const [h,f,hCalc,fCalc]=["hit_rate","false_alarm_rate","mean_hit_rate_for_z","mean_false_alarm_rate_for_z"].map(read);
+      if([h,f,hCalc,fCalc].some(v=>v!==null&&(v<0||v>1)))fail();
+      const signal=totals[0]+totals[1],noise=totals[2]+totals[3];
+      if(audit[1]!==null){
+        for(const [total,missing,min,max] of [[signal,audit[2],audit[4],audit[5]],[noise,audit[3],audit[6],audit[7]]]){
+          if(min>max||min*units>total||max*units<total||max>total||(min===0)!==(missing>0)||(total===0)!==(missing===units))fail();
+        }
+      }
+      if(c.correction==="none"&&(h!==hCalc||f!==fCalc))fail();
+      if(c.correction==="loglinear"&&[hCalc,fCalc].some(v=>v===0||v===1))fail();
+      if(audit[1]===0&&[h,f].some(v=>v===0||v===1))fail();
+      if((h===null)!==(hCalc===null)||(f===null)!==(fCalc===null)||
+        (h===null)!==(!signal||audit[2]>0)||(f===null)!==(!noise||audit[3]>0))fail();
+      const estimate=(key,base)=>{
+        const mean=read(key),lo=read(base+"_lo95"),hi=read(base+"_hi95");
+        if((lo===null)!==(hi===null)||(lo!==null)!==(mean!==null&&units>=2)||lo!==null&&(lo>mean||hi<mean))fail();
+        return {n:units,mean,lo,hi,sd:null,se:null};
+      };
+      const d=estimate("d_prime","d"),criterion=estimate("criterion_c","c");
+      const unavailable=h===null||f===null||(c.correction==="none"&&audit[1]>0);
+      if((d.mean===null)!==unavailable||(criterion.mean===null)!==unavailable||
+        (d.lo===null)!==(criterion.lo===null))fail();
+      return {x,group,n:people,totals,points:[],h,f,hCalc,fCalc,d,c:criterion,audit};
+    });
+    return finishSDT(p,{cells,warnings,participants:null,used:cells.length,trials,excluded:0,filtered:0});
+  }
+
   function configure(p) {
+    if(p.mode==="sdt"&&isSummary(p.rows))return Object.assign(p,fromSummary(p.rows,p.name));
     const c=p.config, headers=Object.keys(p.rows[0]);
     const get=(...names)=>names.map(key=>headers.find(h=>h.toLowerCase()===key)).find(Boolean)||"";
     c.group=get("group","series");
@@ -67,6 +157,8 @@
       c.signalYes="1";c.signalNo="0";
       c.answerYes="1";c.answerNo="0";
     }
+    c.group=hasValues(p.rows,c.group);
+    if(p.mode==="sdt")c.x=hasValues(p.rows,c.x);
     return p;
   }
 
@@ -99,7 +191,7 @@
 
   // Validate settings independently of statistical completeness so a partially mapped
   // file can still be reopened and repaired. The host validates the common fields.
-  function validate(p) {
+  function validateConfig(p) {
     const bad=()=>invalid("Invalid plot settings or column names. Check the saved project file.");
     if(!p||!p.config||!p.rows?.[0]||typeof p.mode!=="string"||typeof p.kind!=="string"||
       !Object.hasOwn(kinds,p.mode)||!Object.hasOwn(kinds[p.mode],p.kind))bad();
@@ -113,14 +205,24 @@
       if(!availableScales[p.kind].includes(c.scale)||!intervals(p.kind).includes(c.interval)||
         !["80","90","95","99"].includes(c.coverage)||typeof c.target!=="string"||!Object.hasOwn(predictionTargets,c.target))bad();
     }else{
-      if(!["counts","trials"].includes(c.input)||!["participant","pooled"].includes(c.aggregate)||
+      if(!["counts","trials","summary"].includes(c.input)||!["participant","pooled"].includes(c.aggregate)||
         !["none","loglinear"].includes(c.correction))bad();
+      if((c.input==="summary")!==isSummary(p.rows))bad();
+      if(c.input==="summary"){
+        if(Object.entries(summaryConfig(p.rows)).some(([k,v])=>c[k]!==v))bad();
+        if(p.rows.length>120||!["","sdt","simulation"].includes(p.example))bad();
+      }
       for(const key of ["signalYes","signalNo","answerYes","answerNo"])
         if(typeof c[key]!=="string"||c[key].length>128)bad();
     }
     return p;
   }
 
+  function validate(p) {
+    validateConfig(p);
+    if(p.mode==="sdt"&&p.config.input==="summary")readSummary(p);
+    return p;
+  }
   function field(row,key,n) {
     const value=row[key]?.trim();
     if(!value)invalid("Row "+n+" has an empty value in “"+key+"”.");
@@ -197,7 +299,7 @@
     if(!counts&&(!c.signalYes||!c.signalNo||!c.answerYes||!c.answerNo||c.signalYes===c.signalNo||c.answerYes===c.answerNo))
       invalid("Use distinct codes for signal and noise, and for yes and no responses.");
     const ids=new Set(),strata=new Map(),warnings=[],cache=new Map();
-    let excluded=0,trials=0,extremes=0;
+    let excluded=0,trials=0;
     for(const [i,row] of p.rows.entries()){
       const n=i+2;
       if(c.valid){
@@ -238,33 +340,108 @@
     const offset=c.correction==="loglinear" ? .5 : 0;
     const cells=[...strata.values()].map(s=>{
       const points=[];
+      let signalMin=Infinity,signalMax=0,noiseMin=Infinity,noiseMax=0,extreme=0,noSignal=0,noNoise=0;
       for(const [id,[hit,miss,fa,cr]] of s.people){
-        const name=[s.x,s.group,id].filter(Boolean).join(" · ")||"Pooled data";
-        if(!hit&&!miss||!fa&&!cr)invalid("“"+name+"” needs both signal and noise trials to calculate d′ and c. Check the conditions.");
-        if(!hit||!miss||!fa||!cr){
-          extremes++;
-          if(!offset)invalid("“"+name+"” has a rate of 0 or 1. Select “Add 0.5 per cell” under Correction.");
-        }
-        const zh=normalQuantile(hit+offset,miss+offset,cache),zf=normalQuantile(fa+offset,cr+offset,cache);
-        points.push({id,h:hit/(hit+miss),f:fa/(fa+cr),d:zh-zf,c:-(zh+zf)/2,
-          hCalc:(hit+offset)/(hit+miss+2*offset),fCalc:(fa+offset)/(fa+cr+2*offset)});
+        const signal=hit+miss,noise=fa+cr;
+        signalMin=Math.min(signalMin,signal);signalMax=Math.max(signalMax,signal);
+        noiseMin=Math.min(noiseMin,noise);noiseMax=Math.max(noiseMax,noise);
+        if(!signal)noSignal++;
+        if(!noise)noNoise++;
+        const boundary=!!((signal&&(!hit||!miss))||(noise&&(!fa||!cr)));
+        if(boundary)extreme++;
+        const ok=signal>0&&noise>0&&(offset>0||!boundary);
+        const zh=ok?normalQuantile(hit+offset,miss+offset,cache):null;
+        const zf=ok?normalQuantile(fa+offset,cr+offset,cache):null;
+        points.push({id,signal,noise,boundary,h:signal?hit/signal:null,f:noise?fa/noise:null,
+          d:ok?zh-zf:null,c:ok?-(zh+zf)/2:null,
+          hCalc:signal?(hit+offset)/(signal+2*offset):null,fCalc:noise?(fa+offset)/(noise+2*offset):null});
       }
-      const summary=k=>PsyStats.describe(points.map(v=>v[k]));
+      // Keep the full sample fixed for each estimate. Never drop a person or impute zero.
+      const summary=k=>PsyStats.describe(points.some(v=>v[k]===null)?[]:points.map(v=>v[k]));
       return {x:s.x,group:s.group,n:c.id?s.ids.size:null,totals:s.totals,points,
+        audit:[points.length,extreme,noSignal,noNoise,signalMin,signalMax,noiseMin,noiseMax],
         h:summary("h").mean,f:summary("f").mean,hCalc:summary("hCalc").mean,fCalc:summary("fCalc").mean,
         d:summary("d"),c:summary("c")};
     });
-    if(extremes)warnings.push("A rate of 0 or 1 occurred in "+extremes+(individual?" participant–condition pair":" condition")+(extremes===1?"":"s")+". PsyFig adds 0.5 to every cell for d′ and c. Hit and false alarm rates remain uncorrected.");
-    if(!individual)warnings.push("Pooling gives more weight to participants with more trials. Pooled d′ and c may differ from the means of individual estimates.");
-    if(individual&&cells.some(s=>s.n===1))warnings.push("A 95% t interval requires at least two participants in a condition.");
-    if(individual&&new Set(cells.map(s=>s.n)).size>1)warnings.push("Sample sizes differ across conditions. Each summary includes the participants with valid data in that condition.");
-    if(p.kind==="operating"&&unique(cells.map(s=>s.h+","+s.f)).length<cells.length)
-      warnings.push("Some conditions have identical hit and false alarm rates, so their points overlap. See the table for details.");
-    return {cells,warnings,participants:c.id?ids.size:null,used:p.rows.length-excluded,trials,excluded,filtered:0};
+    if(excluded)warnings.push("Rows removed by the validity flag: "+excluded);
+    if(c.id&&[...strata.values()].some(s=>s.ids.size!==ids.size))
+      warnings.push("Participant sets differ across conditions or groups. Summaries use the IDs present in each cell.");
+    return finishSDT(p,{cells,warnings,participants:c.id?ids.size:null,used:p.rows.length-excluded,trials,excluded,filtered:0});
   }
+  const percent=(n,total)=>n===null?"— / "+total:n+" / "+total+" ("+(100*n/total).toFixed(1)+"%)";
+  function finishSDT(p,a) {
+    const {cells,warnings}=a,individual=p.config.aggregate==="participant";
+    const sum=i=>cells.some(s=>s.audit[i]===null)?null:cells.reduce((n,s)=>n+s.audit[i],0);
+    a.units=sum(0);a.extremes=sum(1);a.missingSignal=sum(2);a.missingNoise=sum(3);
+    if(a.extremes)warnings.push("Units with a raw rate of 0 or 1: "+percent(a.extremes,a.units)+
+      (p.config.correction==="loglinear"?". Add 0.5 to every cell for d′ and c only.":". Without correction, d′ and c are unavailable for affected conditions."));
+    if(a.missingSignal||a.missingNoise)warnings.push("Missing signal trials prevent H. Missing noise trials prevent FA. Either prevents d′ and c. Affected estimates are unavailable for the full condition.");
+    if(!individual)warnings.push("Pooled estimates weight trials and can differ from the mean of individual estimates.");
+    if(individual&&cells.some(s=>s.n===1))warnings.push("A 95% t interval requires at least two participants.");
+    if(p.config.input==="summary"&&new Set(cells.map(s=>s.n)).size>1)warnings.push("Sample sizes differ between rows.");
+    const operating=cells.filter(s=>s.h!==null&&s.f!==null);
+    if(p.kind==="operating"&&unique(operating.map(s=>s.h+","+s.f)).length<operating.length)
+      warnings.push("Some operating points overlap. Check the table.");
+    return a;
+  }
+
+  function diagnostics(p,a) {
+    if(p?.mode!=="sdt")return "";
+    const esc=PsyPlot.esc, c=p.config;
+    const start='<details class="sdt-diagnostics"';
+    const title="Signal detection checks";
+    if(!a?.cells?.[0]?.audit){
+      try{a=analyze(p);}catch(err){
+        return start+' open><summary>'+title+'</summary><p class="note">'+esc(err.message)+'</p></details>';
+      }
+    }
+    const saved=c.input==="summary", individual=c.aggregate==="participant";
+    const level=individual?"Participant × condition":"Pooled conditions";
+    const method=individual?"Calculate within each participant and condition, then average with equal weights.":"Pool counts within each condition before calculating rates and z scores.";
+    const correction=c.correction==="loglinear"?"Add 0.5 to all four counts in every unit for d′ and c only.":"No correction. A rate of 0 or 1 prevents finite d′ and c.";
+    const missing="A dash marks unavailable values. Without signal trials H is unavailable, without noise trials FA is unavailable, and either gap prevents d′ and c. Estimates never silently omit participants.";
+    const source=saved?"Saved estimates. Individual records and unreported diagnostics cannot be recovered from totals.":
+      c.input==="trials"?"Trial data":c.id?"Participant counts":"Aggregate counts";
+    const counts=percent(a.extremes,a.units);
+    const head=title+" · Extreme rates "+counts;
+    let html=start+'><summary>'+esc(head)+'</summary><p class="note">'+esc(source+" · "+level+" · "+method+" "+correction)+'</p>';
+    html+='<p class="note">'+esc("Units with H or FA equal to 0 or 1, counted once: "+counts+
+      " · No signal "+(a.missingSignal??"—")+" · No noise "+(a.missingNoise??"—"))+'</p>';
+    const table=(header,rows)=>'<div class="table-scroll"><table><thead><tr>'+header.map(h=>'<th>'+esc(h)+'</th>').join("")+
+      '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+    const name=s=>[s.x,s.group].filter(Boolean).join(" · ")||"Overall";
+    const range=(lo,hi)=>lo===null?"—":lo===hi?String(lo):lo+"–"+hi;
+    const span=i=>a.cells.some(s=>s.audit[i]===null)?"—":range(
+      Math.min(...a.cells.map(s=>s.audit[i])),Math.max(...a.cells.map(s=>s.audit[i+1])));
+    const sum=i=>a.cells.reduce((n,s)=>n+s.totals[i]+s.totals[i+1],0);
+    html+='<p class="note">'+esc("Signal trials "+sum(0)+" · Noise trials "+sum(2)+
+      " · Per unit (signal / noise) "+span(4)+" / "+span(6))+'</p>';
+    const rates=s=>[s.h,s.f,s.hCalc,s.fCalc].map(v=>format(v,4));
+    const columns=["Raw H","Raw FA","H for z","FA for z"];
+    html+=table(["Condition / group","n","Signal","Noise","Signal per unit","Noise per unit","Extreme","No signal","No noise",
+      ...columns,"d′","c"],a.cells.map(s=>{
+        const [n,boundary,noSignal,noNoise,minS,maxS,minN,maxN]=s.audit;
+        return [name(s),s.n,s.totals[0]+s.totals[1],s.totals[2]+s.totals[3],range(minS,maxS),range(minN,maxN),
+          percent(boundary,n),noSignal,noNoise,...rates(s),format(s.d.mean,4),format(s.c.mean,4)];
+      }));
+    html+='<p class="note">'+esc("H = hit rate. FA = false alarm rate. The z columns show rates after the selected correction. For participant means the z transform precedes averaging. "+missing)+'</p>';
+    if(!saved&&individual){
+      // Bound the rendered DOM and show incomplete records first.
+      const limit=500,rows=[];
+      for(const incomplete of [true,false])for(const s of a.cells)for(const v of s.points){
+        if(rows.length>=limit)break;
+        if((v.d===null)!==incomplete)continue;
+        rows.push([name(s),v.id,v.signal,v.noise,...rates(v),format(v.d,4),format(v.c,4)]);
+      }
+      html+='<details><summary>'+esc("Participant details, unavailable estimates first "+rows.length+" / "+a.units)+'</summary>'+
+        table(["Condition / group","ID","Signal","Noise",...columns,"d′","c"],rows)+'</details>';
+    }
+    return html+'</details>';
+  }
+
   function analyze(p) {
-    validate(p);
-    const a=p.mode==="mixed"?analyzeMixed(p):analyzeSDT(p);
+    validateConfig(p);
+    const a=p.mode==="mixed"?analyzeMixed(p):p.config.input==="summary"?readSummary(p):analyzeSDT(p);
     a.groups=unique(a.cells.map(s=>s.group));a.xLevels=unique(a.cells.map(s=>s.x));
     if(a.cells.length>120||a.groups.length>6)invalid("Filter the data to at most 120 combinations and 6 series.");
     if(p.kind==="random")a.cells.sort((u,v)=>u.mean-v.mean);
@@ -336,7 +513,7 @@
       numeric=[["term_or_level","group","estimate","lower","upper","kind","scale","interval","coverage_pct","prediction_target"],
         ...a.cells.map(s=>[s.x,s.group,s.mean,s.lo,s.hi,p.kind,c.scale,c.interval,interval?Number(c.coverage):"",prediction?c.target:""])];
     }else{
-      const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.n>1);
+      const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.d.lo!==null);
       title=table?t("Signal Detection Measures","信号検出指標","信号检测指标"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率","命中率与虚报率"):
         p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点","ROC 空间中的操作点"):t("Sensitivity and Response Criterion","感度と反応基準","敏感性与反应判准");
       notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。","先计算每位参与者的指标，再等权平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。","合并各条件内的全部试次。"));
@@ -346,12 +523,13 @@
         t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。","四格计数各加 0.5 后，按等方差正态模型计算 d′ 和 c。"):
         t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。","按等方差正态模型用未经校正的比率计算 d′ 和 c。"));
       if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。","每个点代表一个条件。对角线表示 H = FA。"));
+      if(a.cells.some(s=>table||p.kind==="indices"?s.d.mean===null:s.h===null||s.f===null))
+        notes.push(t("A dash marks an unavailable estimate. A missing rate never leads to a smaller analysis sample.","算出できない指標はダッシュで示し、欠測のある参加者を除外して再計算していない。","横线表示无法估计。未因比率缺失而剔除参与者重新计算。"));
       headers.push(...(c.id?["n"]:[]),"H","FA","d′","c");
       rows=a.cells.map(s=>[...rowNames(s),...(c.id?[String(s.n)]:[]),fmt(s.h),fmt(s.f),fmt(s.d.mean),fmt(s.c.mean)]);
       const summary=v=>[v.mean,v.lo,v.hi];
-      numeric=[["condition","group","participants","hit","miss","false_alarm","correct_rejection","hit_rate","false_alarm_rate",
-        "mean_hit_rate_for_z","mean_false_alarm_rate_for_z","d_prime","d_lo95","d_hi95","criterion_c","c_lo95","c_hi95","aggregation","correction"],
-        ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction])];
+      numeric=[[...summaryColumns,...auditColumns,"sdt_kind","sdt_view"],
+        ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction,...s.audit,p.kind,table?"table":"figure"])];
     }
     numeric.forEach((row,i)=>row.push(i===0?"data":p.example?"simulated":"imported"));
     title=custom(p.title)||title;
@@ -380,7 +558,9 @@
       points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="2.1" fill="currentColor"/>').join("")+'</svg>'+name+'</button>').join("");
     let html='<section><div class="section-title">'+(mixed?"Mixed-effects model":"Signal detection (yes/no)")+'</div><div class="kinds">'+buttons+'</div></section>';
     html+='<section><div class="section-title">'+(mixed?"Model results":"Data columns")+'<button class="mini" data-expert-order>Reverse order</button></div>';
-    if(mixed){
+    if(!mixed&&c.input==="summary"){
+      html+=tip("Saved SDT estimates. Scale, aggregation and correction are locked. To recalculate, import individual records or explicitly pool the original totals.");
+    }else if(mixed){
       const prediction=p.kind==="mixedPrediction",random=p.kind==="random";
       html+=column("x",prediction?"Condition":random?"Level ID":"Term")+column("group","Series",false)+column("y","Estimate")+
         select("scale","Scale",availableScales[p.kind].map(k=>[k,scales[k][0]]))+
@@ -413,6 +593,7 @@
       node.onchange=()=>{
         const key=node.dataset.expert;
         c[key]=node.value.trim();
+        if(["x","group","id","input"].includes(key))delete p.order;
         changed();
       };
     }
@@ -495,7 +676,7 @@
       }
       top+=s*.65;
     }
-    const names=a.cells.map(cell=>l.rowNames(cell).join(" · "));
+    const names=a.cells.map(cell=>l.rowNames(cell).join(" · ")+(p.kind==="operating"&&(cell.h===null||cell.f===null)?" —":""));
     const n=names.length;
     let contentBottom;
     if(p.kind==="operating"){
@@ -520,7 +701,7 @@
       text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）","命中率（H）"),"middle",s,false,ink,-90);
       let cursor=legendBelow?bottom+3.8*s:bottom-(size+legendH)/2;
       a.cells.forEach((cell,i)=>{
-        point(left+cell.f*size,bottom-cell.h*size,i);
+        if(cell.h!==null&&cell.f!==null)point(left+cell.f*size,bottom-cell.h*size,i);
         const anchor=legendBelow?pad+(i%columns)*legendW+.7*s:right+2*s;
         point(anchor,cursor+legends[i].length*.59*s,i);
         legends[i].forEach((str,k)=>text(anchor+1.05*s,cursor+(k+.5)*1.18*s,str,"start"));
@@ -571,7 +752,7 @@
         titles[j].forEach((str,i)=>text((x0+x1)/2,start+dy-s*(1.24+(titles[j].length-1-i)*1.22),str,"middle",s,true));
         const cells=a.cells.map(cell=>mixed?cell:rates?{mean:cell[key],lo:null,hi:null}:cell[key]);
         const transform=v=>log?Math.log10(v):v;
-        const limits=cells.flatMap(v=>[transform(v.lo??v.mean),transform(v.hi??v.mean)]);
+        const limits=cells.filter(v=>v.mean!==null).flatMap(v=>[transform(v.lo??v.mean),transform(v.hi??v.mean)]);
         const scale=axis(limits,log,rates,panelWidth/s);
         const pos=v=>x0+panelWidth*scale.at(v);
         let before=-Infinity;
@@ -586,6 +767,7 @@
         }
         line(x0,bottom+dy,x1,bottom+dy);
         cells.forEach((v,i)=>{
+          if(v.mean===null){text((x0+x1)/2,yPositions[i]+dy,"—","middle",s,false,muted);return;}
           const g=mixed?a.groups.indexOf(a.cells[i].group):j;
           const y=yPositions[i]+dy,color=colors[g];
           if(v.lo!==null&&v.hi!==null){
@@ -604,5 +786,5 @@
     if(!Number.isFinite(h)||h>1900)fail();
     return {w,h,shapes,lang:p.lang,title:l.title,note:l.note};
   }
-  globalThis.PsyExpert={example,configure,analyze,build,draw,controls,bind,validate,entries};
+  globalThis.PsyExpert={example,configure,analyze,build,draw,controls,bind,validate,entries,isSummary,fromSummary,fromTotals,diagnostics};
 })();

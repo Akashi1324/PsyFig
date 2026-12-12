@@ -220,6 +220,27 @@ h2{font-size:18px;font-weight:600}
 }
 
 </style>
+<style>
+/* SPDX-License-Identifier: GPL-3.0-only */
+#analysisInfo{width:100%;flex:none;max-width:1090px;margin:0 auto 10px}
+#analysisInfo details,#checkResult details{border:1px solid #dfe2ec;background:#fbfbfe;border-radius:8px;font-size:13px;padding:9px 13px;overflow-wrap:anywhere}
+#analysisInfo summary,#checkResult summary{color:#3c4661;font-variant-numeric:tabular-nums}
+#analysisInfo .table-scroll,#checkResult .table-scroll{max-height:38vh;margin-top:9px}
+#analysisInfo p,#checkResult p{margin:7px 0}
+#contrastSettings{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.flip{display:flex;width:100%;color:var(--ink);justify-content:space-between;font-size:13px;padding:7px 5px;text-align:left}
+.flip span,.weights span{flex:1;white-space:normal;overflow-wrap:anywhere}
+.flip strong{color:var(--accent);font-size:12px;font-weight:500}
+.weights label{display:flex;align-items:center;font-size:12px;gap:7px;margin:5px 0}
+.weights input{max-width:75px;font-size:13px}
+#controls .plan-actions{display:flex;justify-content:space-between;gap:8px}
+#controls .row input:not([type=checkbox]){flex:1}
+#dialogBody .review-form .row{margin:7px 0}
+#dialogBody .review-form input:not([type=checkbox]){flex:1}
+#dialogBody .review-form .actions{flex-wrap:wrap}
+@media print{#analysisInfo{display:none!important}}
+
+</style>
 </head>
 <body>
 <header>
@@ -244,6 +265,7 @@ h2{font-size:18px;font-weight:600}
       <div id="lang" class="switch" aria-label="Output language"></div></div>
     </div>
     <div id="viewport">
+      <div id="analysisInfo" hidden></div>
       <div id="preview"></div>
       <div id="warnings" aria-live="polite"></div>
     </div>
@@ -330,7 +352,65 @@ h2{font-size:18px;font-weight:600}
     return result;
   }
 
-  function describe(values) {
+  // Resample whole participants or their paired differences. The seed resets
+  // per interval so that changing labels, languages or cell order has no effect.
+  const bootstrapReps = n => n <= 1000 ? 2000 : n <= 10000 ? 1000 : 500;
+  const bootstrapCache = [];
+  function bootstrap(data) {
+    const n = data.length;
+    if (data.every(v => v === data[0])) return [data[0], data[0]];
+    const previous = bootstrapCache.find(entry => entry.values.length === n &&
+      entry.values.every((v,i) => v === data[i]));
+    if (previous) return previous.bounds;
+    const reps = bootstrapReps(n);
+    const estimates = new Float64Array(reps);
+    let seed = 0x6d2b79f5;
+    for (let b = 0; b < reps; b++) {
+      const state = { n: 0, sum: 0, correction: 0 };
+      for (let i = 0; i < n; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        accumulate(state, data[Math.floor((seed >>> 0) * n / 4294967296)]);
+      }
+      estimates[b] = average(state);
+    }
+    estimates.sort();
+    const percentile = probability => {
+      const at = (reps - 1) * probability;
+      const i = Math.floor(at);
+      return estimates[i] + (at - i) * (estimates[i+1] - estimates[i]);
+    };
+    const bounds = [percentile(.025), percentile(.975)];
+    // Retain only a bounded number of anonymous summaries for redraws.
+    bootstrapCache.push({values:data,bounds});
+    let size = bootstrapCache.reduce((sum,entry) => sum + entry.values.length, 0);
+    while (size > 100000 || bootstrapCache.length > 180) size -= bootstrapCache.shift().values.length;
+    return bounds;
+  }
+
+  function wilson(p, n) {
+    const z = 1.959963984540054;
+    const z2 = z * z;
+    const center = (n * p + z2 / 2) / (n + z2);
+    const margin = z * Math.sqrt(n * p * (1-p) + z2 / 4) / (n + z2);
+    return [p === 0 ? 0 : center - margin, p === 1 ? 1 : center + margin];
+  }
+
+  function intervalWarnings(cells, min = 0, max = 1) {
+    const warnings = [];
+    if (cells.some(s => s.lo != null && (s.lo < min || s.hi > max))) {
+      const range = min === 0 && max === 1 ? '[0, 1]' : '[' + (100 * min) + ', ' + (100 * max) + '] percentage points';
+      warnings.push('At least one interval extends beyond ' + range + '. The bounds are shown without clipping.');
+    }
+    if (cells.some(s => s.lo != null && s.lo === s.hi)) {
+      warnings.push('A zero-width interval does not imply certainty. Check the number of participants and variation in their responses.');
+    }
+    return warnings;
+  }
+
+  function describe(values, ciMethod = 't') {
+    if (!['t','bootstrap','wilson'].includes(ciMethod)) throw new Error('Choose a valid interval method.');
     if (!values || typeof values === 'string' || typeof values[Symbol.iterator] !== 'function') {
       throw new Error('Provide a sequence of numbers.');
     }
@@ -343,22 +423,32 @@ h2{font-size:18px;font-weight:600}
     }
     const { n } = state;
     const mean = n ? average(state) : null;
-    if (n < 2) return { n, mean, sd: null, se: null, lo: null, hi: null };
+    if (ciMethod === 'wilson' && data.some(v => v !== 0 && v !== 1))
+      throw new Error('Wilson intervals require independent binary observations.');
+    if (n < 2) {
+      const [lo,hi] = n && ciMethod === 'wilson' ? wilson(mean,n) : [null,null];
+      return { n, mean, sd: null, se: null, lo, hi };
+    }
     let norm = 0;
     for (const v of data) norm = Math.hypot(norm, v - mean);
     const sd = norm / Math.sqrt(n - 1);
     const se = sd / Math.sqrt(n);
-    const margin = critical95(n - 1) * se;
-    const lo = mean - margin;
-    const hi = mean + margin;
+    let lo, hi;
+    if (ciMethod === 'wilson') [lo,hi] = wilson(mean,n);
+    else if (ciMethod === 'bootstrap') [lo,hi] = bootstrap(data);
+    else {
+      const margin = critical95(n - 1) * se;
+      lo = mean - margin;
+      hi = mean + margin;
+    }
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
       throw new Error('These values are too large to compute a reliable interval. Change the units.');
     }
     return { n, mean, sd, se, lo, hi };
   }
 
-  function makeCell(x, group, points, trials) {
-    return { x, group, ...describe(points.map(p => p.value)), points, trials };
+  function makeCell(x, group, points, trials, ciMethod) {
+    return { x, group, ...describe(points.map(p => p.value), ciMethod), points, trials };
   }
 
   function field(row, name, line) {
@@ -372,7 +462,28 @@ h2{font-size:18px;font-weight:600}
     return value.trim();
   }
 
-  function summarize(rows, config) {
+  function participantValue(state, method) {
+    if (method === 'mean') return average(state);
+    if (method === 'geometric') {
+      const value = Math.exp(average(state));
+      if (!Number.isFinite(value) || value === 0)
+        throw new Error('The geometric mean is outside the numeric range.');
+      return value;
+    }
+    const sorted = state.values.sort((a,b) => a-b);
+    const mid = Math.floor(sorted.length / 2);
+    if (method === 'median') {
+      if (sorted.length % 2) return sorted[mid];
+      const a = sorted[mid-1], b = sorted[mid];
+      return Number.isFinite(a+b) ? (a+b)/2 : a/2+b/2;
+    }
+    const trim = Math.floor(sorted.length / 10);
+    const retained = { n: 0, sum: 0, correction: 0 };
+    for (let i = trim; i < sorted.length - trim; i++) accumulate(retained, sorted[i]);
+    return average(retained);
+  }
+
+  function summarize(rows, config, checkIntervals = true) {
     const { id, x, y, group, item, valid, filter, level, binary = false } = config || {};
     if (![id, x, y].every(key => typeof key === 'string' && key.trim())) {
       throw new Error('Select the participant ID, condition, and outcome columns.');
@@ -382,6 +493,18 @@ h2{font-size:18px;font-weight:600}
     }
     if (typeof binary !== 'boolean') throw new Error('The binary setting must be a boolean.');
     if (!Array.isArray(rows) || !rows.length) throw new Error('There are no data rows to analyze.');
+
+    const { aggregateY = 'mean', ciMethod = 't', minY = '', maxY = '' } = config;
+    if (!['mean','median','trimmed','geometric'].includes(aggregateY))
+      throw new Error('Choose a valid within-participant summary.');
+    if (binary && (aggregateY !== 'mean' || minY !== '' || maxY !== ''))
+      throw new Error('Binary responses require means and no outcome range filter.');
+    if (ciMethod === 'wilson' && !binary)
+      throw new Error('Wilson intervals require binary responses.');
+    const lower = minY === '' ? -Infinity : number(minY, 'The minimum outcome');
+    const upper = maxY === '' ? Infinity : number(maxY, 'The maximum outcome');
+    if (lower > upper) throw new Error('The minimum outcome exceeds the maximum.');
+    let belowMin = 0, aboveMax = 0;
 
     // Nested maps preserve all literal labels, even delimiters and "__proto__".
     const groups = new Map();
@@ -417,6 +540,12 @@ h2{font-size:18px;font-weight:600}
       if (binary && value !== 0 && value !== 1) {
         throw new Error(`Row ${line} requires 0 or 1 for the binary response in “${y}”.`);
       }
+      if (value < lower) { belowMin++; excluded++; continue; }
+      if (value > upper) { aboveMax++; excluded++; continue; }
+      if (aggregateY === 'geometric' && value <= 0)
+        throw new Error(`Row ${line} has a nonpositive value. A geometric mean requires positive observations.`);
+      if (ciMethod === 'wilson' && participants.has(person))
+        throw new Error('Wilson intervals require a single independent binary observation per participant across all conditions. Use t or bootstrap intervals for repeated trials.');
       if (!groups.has(label)) groups.set(label, { ids: new Set(), cells: new Map() });
       const stratum = groups.get(label);
       stratum.ids.add(person);
@@ -429,7 +558,8 @@ h2{font-size:18px;font-weight:600}
       }
       const cell = stratum.cells.get(condition);
       if (!cell.people.has(person)) {
-        cell.people.set(person, { n: 0, sum: 0, correction: 0, items: item ? new Set() : null });
+        cell.people.set(person, { n: 0, sum: 0, correction: 0, items: item ? new Set() : null,
+          values: aggregateY === 'median' || aggregateY === 'trimmed' ? [] : null });
       }
       const state = cell.people.get(person);
       if (item) {
@@ -437,11 +567,17 @@ h2{font-size:18px;font-weight:600}
         if (state.items.has(key)) duplicates++;
         state.items.add(key);
       }
-      accumulate(state, value);
+      if (state.values) {
+        state.values.push(value);
+        state.n++;
+      } else accumulate(state, aggregateY === 'geometric' ? Math.log(value) : value);
       cell.trials++;
       used++;
     }
-    if (!used) throw new Error(`No trials remain for analysis. Rows filtered out: ${filtered}. Invalid trials excluded: ${excluded}.`);
+    const outOfRange = belowMin + aboveMax;
+    if (!used) throw new Error(`No trials remain for analysis. The filter removed ${filtered} rows, ${excluded - outOfRange} were invalid, and ${outOfRange} were out of range.`);
+    if (ciMethod === 'bootstrap' && ordered.length > 180)
+      throw new Error('Filter the data to at most 180 cells for bootstrap intervals.');
 
     let minTrials = Infinity;
     let maxTrials = 0;
@@ -457,10 +593,10 @@ h2{font-size:18px;font-weight:600}
       for (const [id, state] of cell.people) {
         minTrials = Math.min(minTrials, state.n);
         maxTrials = Math.max(maxTrials, state.n);
-        points.push({ id, value: average(state) });
+        points.push({ id, value: participantValue(state, aggregateY) });
       }
       if (points.length === 1) singletons++;
-      return makeCell(cell.x, cell.group, points, cell.trials);
+      return makeCell(cell.x, cell.group, points, cell.trials, ciMethod);
     });
     const warnings = [];
     if (duplicates) warnings.push(`Duplicate item IDs within participant, group, and condition: ${duplicates}. These trials were retained. Check the original records.`);
@@ -470,11 +606,19 @@ h2{font-size:18px;font-weight:600}
     if (missing && config.design !== 'between') {
       warnings.push(`Missing participant and condition combinations within groups: ${missing}. Check the pairs for a within-subjects design.`);
     }
-    if (singletons) warnings.push(`Cells with only one participant: ${singletons}. SD, SE, and confidence intervals are unavailable for these cells.`);
-    return { cells, used, excluded, filtered, participants: participants.size, warnings };
+    if (singletons && ciMethod === 'wilson')
+      warnings.push('For n = 1, Wilson bounds are available but SD and SE are undefined.');
+    else if (singletons) warnings.push(`Cells with only one participant: ${singletons}. SD, SE, and confidence intervals are unavailable for these cells.`);
+    if (outOfRange) warnings.push(`Outcome limits excluded ${belowMin} rows below the minimum and ${aboveMax} above the maximum.`);
+    if (aggregateY === 'trimmed' && minTrials < 10)
+      warnings.push('Fewer than 10 trials remain for some participants in a cell. No values are trimmed in those cases.');
+    if (binary && checkIntervals) warnings.push(...intervalWarnings(cells));
+    return { cells, used, excluded, filtered, outOfRange, belowMin, aboveMax, aggregateY, ciMethod,
+      participants: participants.size, warnings };
   }
 
-  function contrasts(cells) {
+  function contrasts(cells, ciMethod = 't') {
+    if (ciMethod === 'wilson') throw new Error('Wilson intervals do not apply to paired differences.');
     if (!Array.isArray(cells) || !cells.length) throw new Error('There are no conditions to pair.');
     const groups = new Map();
     for (const cell of cells) {
@@ -501,12 +645,12 @@ h2{font-size:18px;font-weight:600}
       if (!points.length || points.length !== a.points.length || other.size) {
         throw new Error(`${label} has incomplete pairs or duplicate IDs for “${a.x}” and “${b.x}”. Check that each participant has valid data in both conditions.`);
       }
-      result.push(makeCell(`${b.x} − ${a.x}`, group, points, a.trials + b.trials));
+      result.push(makeCell(`${b.x} − ${a.x}`, group, points, a.trials + b.trials, ciMethod));
     }
     return result;
   }
 
-  globalThis.PsyStats = { summarize, contrasts, describe };
+  globalThis.PsyStats = { summarize, contrasts, describe, bootstrapReps, intervalWarnings };
 })();
 
 </script>
@@ -637,18 +781,21 @@ h2{font-size:18px;font-weight:600}
   function config(rows,mode) {
     const h = Object.keys(rows[0]);
     const get = (...names) => names.map(n=>h.find(x=>x.toLowerCase()===n)).find(Boolean)||"";
+    const optional = (...names) => names.map(name=>h.find(k=>k.toLowerCase()===name &&
+      rows.some(row=>String(row[k]??"").trim()))).find(Boolean)||"";
     const model = mode==="model";
     return {id:get("participant_id","participant","subject","subject_id","id","pid"),
-      item:get("item_id","item","stimulus"),valid:get("valid_trial","valid","include"),
+      item:optional("item_id","item","stimulus"),valid:optional("valid_trial","valid","include"),
       x:model?get("term","contrast","condition","x"):get("condition","time","x","factor"),
       y:model?get("estimate","emmean","predicted","prediction","mean"):get("response","value","rt_ms","rt","score","y","accuracy","dv"),
-      group:get("group","series"),filter:"",level:"",binary:false,
+      group:optional("group","series"),filter:"",level:"",binary:false,
       lower:get("lower","lower.cl","conf.low","asymp.lcl","lo"),upper:get("upper","upper.cl","conf.high","asymp.ucl","hi"),
       design:"unspecified",interval:"ci",reference:"none",reverse:false};
   }
   function make(rows,name,example="",mode="raw") {
     const c=config(rows,mode);
-    if (example==="recognition") Object.assign(c,{binary:true,filter:"signal",level:"0"});
+    if(mode==="raw") Object.assign(c,{aggregateY:"mean",minY:"",maxY:"",ciMethod:"t"});
+    if (example==="recognition") Object.assign(c,{binary:true,eventName:"Yes response",filter:"signal",level:"0"});
     if (example==="model")c.reference="0";
     if (example==="reaction" || example==="recognition") c.design="within";
     const kind=mode==="model"?"forest":example==="reaction"?"paired":example?"line":"dot";
@@ -664,7 +811,7 @@ h2{font-size:18px;font-weight:600}
     }
     if(id==="involuntary"){
       const p=make(involuntary(),"Involuntary recall",id);
-      Object.assign(p.config,{x:"cue",y:"occurrence",design:"within",binary:true});
+      Object.assign(p.config,{x:"cue",y:"occurrence",design:"within",binary:true,eventName:"Recall occurred"});
       p.kind="paired";
       return p;
     }
@@ -697,7 +844,10 @@ h2{font-size:18px;font-weight:600}
     const roles=(model?[c.x,c.group,c.y,c.lower,c.upper]:[c.id,c.item,c.x,c.group,c.y,c.valid,c.filter]).filter(Boolean);
     if (roles.some(k=>!Object.hasOwn(p.rows[0],k)))throw Error("A selected column is missing from the data.");
     if (new Set(roles).size!==roles.length) throw Error("Choose a different column for each role.");
-    const result=model?imported(p.rows,c):PsyStats.summarize(p.rows,c);
+    const contrast=p.kind==="diff"||p.kind==="contrast";
+    if(contrast && c.ciMethod==="wilson")throw Error("Wilson intervals do not apply to paired differences.");
+    // Contrasts resample participant-level differences, never their component cells.
+    const result=model?imported(p.rows,c):PsyStats.summarize(p.rows,contrast?{...c,ciMethod:"t"}:c,!contrast);
     const xLevels=[...new Set(result.cells.map(s=>s.x))];
     if(c.reverse)xLevels.reverse();
     const groups=[...new Set(result.cells.map(s=>s.group))];
@@ -721,9 +871,13 @@ h2{font-size:18px;font-weight:600}
           const selected=result.cells.filter(s=>pair.includes(s.x)).sort((a,b)=>pair.indexOf(a.x)-pair.indexOf(b.x));
           if(selected.length!==groups.length*2)throw Error("At least one series lacks a selected condition for pairing.");
           xLevels.splice(0,xLevels.length,...pair);
-          result.cells=PsyStats.contrasts(selected);
-          result.filtered+=result.used-selected.reduce((sum,s)=>sum+s.trials,0);
-          result.used=selected.reduce((sum,s)=>sum+s.trials,0);
+          result.cells=PsyStats.contrasts(selected,c.ciMethod);
+          result.ciMethod=c.ciMethod??"t";
+          if(c.binary)result.warnings.push(...PsyStats.intervalWarnings(result.cells,-1,1));
+          const pairedTrials=selected.reduce((sum,s)=>sum+s.trials,0);
+          result.outsidePair=result.used-pairedTrials;
+          result.filtered+=result.outsidePair;
+          result.used=pairedTrials;
           result.participants=new Set(selected.flatMap(s=>s.points.map(d=>d.id))).size;
         }else{
           for(const group of groups){
@@ -733,8 +887,6 @@ h2{font-size:18px;font-weight:600}
           }
         }
       }
-      if(c.binary&&result.cells.some(s=>s.mean===0||s.mean===1)&&p.kind!=="diff")
-        result.warnings.push("Some conditions contain only zeros or only ones. A zero-width t interval does not imply certainty about the probability. Consider a binomial model.");
     }
     result.groups=groups;
     result.xLevels=xLevels;
@@ -785,6 +937,30 @@ h2{font-size:18px;font-weight:600}
       return [k,...value];
     });
   }
+  function methodNote(c,language="en",diff=false,distribution=false) {
+    const t=(en,ja,zh)=>language==="zh"?zh:language==="ja"?ja:en;
+    const method=c.aggregateY||"mean", ci=c.ciMethod||"t";
+    const parts=[];
+    const min=c.minY??"", max=c.maxY??"";
+    if(min!==""||max!==""){
+      const bounds=min===""?"Y ≤ "+max:max===""?"Y ≥ "+min:min+" ≤ Y ≤ "+max;
+      parts.push(t("Raw values limited to "+bounds+".","元の測定値を "+bounds+" に限定。","原始测量值限定为 "+bounds+"。"));
+    }
+    if(method==="median")parts.push(t("Each participant contributes a median.","参加者ごとに中央値を算出。","每位参与者按中位数汇总。"));
+    if(method==="trimmed")parts.push(t("Each participant’s mean excludes 10% from each tail, rounded down.","各参加者の両端から各10%（端数切り捨て）を除き平均。","每位参与者两端各截去 10%（向下取整）后求均值。"));
+    if(method==="geometric")parts.push(t("Each participant contributes a geometric mean.","参加者ごとに幾何平均を算出。","每位参与者按几何均值汇总。"));
+    if(!distribution) {
+      const estimate=diff?t("Mean of participant contrasts","各参加者の対比の平均","参与者内对比的均值"):
+        c.binary?t("Mean participant proportions (0–1)","参加者別の比率の平均（0–1）","参与者等权平均比例（0–1）"):
+        method==="mean"?t("Equally weighted participant means","参加者を等しく重み付けした平均","参与者等权均值"):
+        t("Arithmetic mean across participants","参加者間の平均","各参与者汇总值的算术平均");
+      if(ci==="wilson")parts.push(t("Proportions (0–1) and 95% Wilson intervals for independent observations.","独立観測の比率（0–1）と95% Wilson 信頼区間。","独立观测的比例（0–1）及其 95% Wilson 置信区间。"));
+      else parts.push(estimate+(ci==="bootstrap"?
+        t(" and 95% percentile bootstrap intervals resampling participants.","と参加者単位の再標本化による95%ブートストラップ信頼区間（パーセンタイル法）。","及其 95% bootstrap 置信区间（按参与者重抽样，百分位法）。"):
+        t(" and 95% t intervals across participants.","と参加者間の95%信頼区間（t 分布）。","及其 95% 置信区间（基于参与者间变异的 t 分布法）。")));
+    }
+    return parts.join(language==="en"?" ":"");
+  }
   function build(p,a,language=p.lang) {
     const zh=language==="zh", ja=language==="ja", j=Number(ja);
     const t=(en,jp,cn)=>zh?cn:ja?jp:en;
@@ -799,7 +975,10 @@ h2{font-size:18px;font-weight:600}
     const contrast=diff?label(a.xLevels[1])+" − "+label(a.xLevels[0]):"";
     const type=table?t("Table ","表","表 "):t("Figure ","図","图 ");
     const outcome=diff?y+t(c.binary?" difference (pp)":" difference",c.binary?"の差（ポイント）":"の差",c.binary?"差值（百分点）":"差值"):y;
-    const interval=model&&c.interval==="cri"?t("95% CrI","95%信用区間","95% 可信区间"):t("95% CI","95%信頼区間","95% 置信区间");
+    const interval=!model&&c.ciMethod==="bootstrap"?t("95% bootstrap CI","95%ブートストラップ信頼区間","95% bootstrap 置信区间"):
+      !model&&c.ciMethod==="wilson"?t("95% Wilson CI","95% Wilson 信頼区間","95% Wilson 置信区间"):
+      !model&&c.binary?t("95% t CI","95%信頼区間（t）","95% t 置信区间"):
+      model&&c.interval==="cri"?t("95% CrI","95%信用区間","95% 可信区间"):t("95% CI","95%信頼区間","95% 置信区间");
     let defaultTitle;
     if(diff) defaultTitle=t("Paired difference in "+y+" ("+contrast+")",y+"の対応のある差（"+contrast+"）",y+"的配对差值（"+contrast+"）");
     else if(model)defaultTitle=t(y+" by "+x,y+"（"+x+"別）","按"+x+"划分的"+y);
@@ -820,15 +999,26 @@ h2{font-size:18px;font-weight:600}
     else {
       if(diff) notes.push(t("Paired differences ("+contrast+")"+(unit===100?" in percentage points":"")+".","対応のある差（"+contrast+"）"+(unit===100?"。単位はパーセントポイント":"")+"。","配对差值（"+contrast+"）"+(unit===100?"，单位为百分点":"")+"。"));
       if(c.filter)notes.push(label(c.filter)+t(": ","：","：")+label(c.level)+t(".","。","。"));
+      const distribution=!table&&(rain||p.kind==="box");
+      const methods=methodNote(c,language,diff,distribution);
+      if(!scatter&&methods)notes.push(methods);
+      const points=c.binary?t("participant proportions","参加者別の比率","个人比例"):
+        (c.aggregateY||"mean")==="mean"?t("participant means","参加者別の平均値","个人均值"):
+        t("participant summaries","参加者別の代表値","个人汇总值");
       if(scatter)notes.push(t("Pearson correlations and least-squares fits use one mean pair per participant within each series. Undefined statistics are omitted.","系列ごとに参加者別の平均値の組を用いたピアソンの相関係数と最小二乗回帰。算出不能な統計量は省略。","每个系列内，每位参与者贡献一对均值，用于计算皮尔逊相关系数和最小二乘拟合线。省略无法计算的统计量。"));
-      else if(!table && rain)notes.push(t("Dots show participant means. Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は参加者別の平均、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。","点表示个人均值，箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。高斯核密度只显示观测范围，最大宽度统一。"));
-      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show participant means.","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は参加者別の平均値。","箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。点表示个人均值。"));
+      else if(!table && rain)notes.push(t("Dots show "+points+". Boxes show quartiles and medians, with whiskers to the last values within 1.5 IQR. Gaussian densities are scaled to equal peak width within the observed range.","点は"+points+"、箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の端の値。ガウス核密度は観測範囲に限定し最大幅を統一。","点表示"+points+"，箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。高斯核密度只显示观测范围，最大宽度统一。"));
+      else if(!table && p.kind==="box") notes.push(t("Boxes show quartiles and medians. Whiskers extend to the most extreme values within 1.5 IQR. Dots show "+points+".","箱は四分位範囲と中央値、ひげは四分位範囲の1.5倍以内の最も外側の値、点は"+points+"。","箱体表示四分位数和中位数，须延伸至距箱体不超过 1.5 倍四分位距的最远观测值。点表示"+points+"。"));
       else {
         if(!table && p.kind==="paired")notes.push(t("Thin lines connect the same participant.","細線は同一参加者を結ぶ。","细线连接同一参与者的观测值。"));
-        if(!table && p.kind==="swarm") notes.push(t("Small dots show participant means.","小さな点は参加者別の平均値を示す。","小点表示每位参与者的均值。"));
-        notes.push(diff?t("Means and 95% t intervals across participants.","参加者ごとの差の平均と95%信頼区間（t 分布）。","各参与者配对差值的均值及其 95% 置信区间（t 分布）。"):
-          t("Participant-weighted means and 95% t intervals for each condition.","参加者を等しく重み付けした条件別平均と95%信頼区間（t 分布）。","各条件下参与者等权均值及其 95% 置信区间（t 分布）。"));
-        if(!table&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。","n = 1 时不显示区间。"));
+        if(!table && p.kind==="swarm") notes.push(t("Small dots show "+points+".","小さな点は"+points+"を示す。","小点表示"+points+"。"));
+        if(c.binary){
+          const min=diff?-1:0;
+          if(a.cells.some(s=>s.lo!==null && (s.lo<min||s.hi>1)))
+            notes.push(t("Intervals outside the possible range are shown in full.","範囲外の区間端点も表示。","越界的区间端点保留原值。"));
+          if(a.cells.some(s=>s.lo!==null && s.lo===s.hi))
+            notes.push(t("Zero width does not imply certainty.","幅ゼロでも確実性は示さない。","零宽区间不代表结果确定。"));
+        }
+        if(c.ciMethod!=="wilson"&&a.cells.some(s=>s.n<2))notes.push(t("No interval for n = 1.","n = 1 の場合、区間は表示しない。","n = 1 时不显示区间。"));
       }
     }
     const extra=zh?p.zhText(...p.note):p.note[j].trim();
@@ -867,7 +1057,7 @@ h2{font-size:18px;font-weight:600}
     return {title,number,note,tag,label,missing,series,x,y:outcome,unit,contrast,interval,forest,
       table:{number,title,headers,rows:values,note,lang:language}};
   }
-  globalThis.PsyLabels={entries,build};
+  globalThis.PsyLabels={entries,build,methodNote};
 })();
 
 </script>
@@ -946,13 +1136,14 @@ h2{font-size:18px;font-weight:600}
     }
     let top=pad;
     const footSize=slide?15:Math.max(8,size*.88);
-    const foot=slide||table?wrap(l.note,footSize,w-2*pad):[];
+    const lineWidth=p.kind==="contrast"?(w-2*pad-1)/1.05:w-2*pad;
+    const foot=slide||table?wrap(l.note,footSize,lineWidth):[];
     if(!slide&&table){
       write(pad,top+size*.5,l.number,"start",size,ink,true);
       top+=size*1.5;
     }
     if(slide||table) {
-      const titles=wrap(l.title,bold,w-2*pad,true);
+      const titles=wrap(l.title,bold,lineWidth,true);
       for(const str of titles) {
         write(pad,top+bold/2,str,"start",bold,ink,true);
         top+=bold*1.24;
@@ -963,7 +1154,7 @@ h2{font-size:18px;font-weight:600}
     let h;
     if(table){
       const {headers,rows}=l.table;
-      let s=slide?20:Math.min(10.5,size);
+      let s=slide?(p.kind==="contrast"&&rows.length>5?16:20):Math.min(10.5,size);
       const grid=[headers,...rows];
       const numericStart=l.numericStart ?? (headers.length-(p.mode==="model"?2:5));
       const widths=()=>headers.map((_,i)=>Math.max(...grid.map((r,k)=>measure(r[i],s,k===0)))+s*.95);
@@ -1228,8 +1419,10 @@ h2{font-size:18px;font-weight:600}
       for(const k of roles)copy[k]=row[k];
       return copy;
     });
-    const config={...c,x:category,design:"between"};
-    const result=PsyStats.summarize(rows,config);
+    // Both coordinates must use exactly the same retained trials. Hidden
+    // univariate settings remain on the project for switching chart types.
+    const config={...c,x:category,design:"between",aggregateY:"mean",minY:"",maxY:"",ciMethod:"t"};
+    const result=PsyStats.summarize(rows,config,false);
     if(result.cells.length>6)throw Error("Filter the data to at most 6 series for a scatterplot.");
     if(result.cells.reduce((sum,s)=>sum+s.n,0)!==result.participants)
       throw Error("A participant appears in multiple series. Check the IDs or filter the data so each participant belongs to one series.");
@@ -2049,7 +2242,97 @@ h2{font-size:18px;font-weight:600}
   const isRatio=c=>c.scale==="odds"||c.scale==="ratio";
   const invalid=message=>{throw Error(message);};
 
+  const countColumns=["hit","miss","false_alarm","correct_rejection"];
+  const summaryColumns=["condition","group","participants",...countColumns,"hit_rate","false_alarm_rate",
+    "mean_hit_rate_for_z","mean_false_alarm_rate_for_z","d_prime","d_lo95","d_hi95","criterion_c","c_lo95","c_hi95","aggregation","correction"];
+  const auditColumns=["units","extreme_units","missing_signal_units","missing_noise_units","signal_min","signal_max","noise_min","noise_max"];
+  const hasValues=(rows,key)=>key&&rows.some(r=>r[key]?.trim())?key:"";
+  function isSummary(rows) {
+    const r=rows?.[0];
+    return !!r&&(["mean_hit_rate_for_z","mean_false_alarm_rate_for_z"].some(k=>Object.hasOwn(r,k))||
+      (Object.hasOwn(r,"d_prime")&&Object.hasOwn(r,"criterion_c")&&["aggregation","correction","hit_rate"].some(k=>Object.hasOwn(r,k))));
+  }
+  function summaryConfig(rows) {
+    return {input:"summary",x:hasValues(rows,"condition"),group:hasValues(rows,"group"),
+      id:hasValues(rows,"participants"),aggregate:rows[0].aggregation,correction:rows[0].correction};
+  }
+  function fromSummary(rows,name="SDT estimates") {
+    if(!isSummary(rows))invalid("Choose an SDT estimates file exported by PsyFig.");
+    const p=PsyData.make(rows,name,rows[0].data==="simulated"?"sdt":"","sdt");
+    Object.assign(p.config,summaryConfig(rows),{valid:"",signal:"",y:"",reverse:false,
+      signalYes:"1",signalNo:"0",answerYes:"1",answerNo:"0"});
+    countKeys.forEach((k,i)=>p.config[k]=countColumns[i]);
+    p.kind=rows[0].sdt_kind||"indices";p.view=rows[0].sdt_view||"figure";
+    analyze(p);
+    return p;
+  }
+  // Call only after the user chooses to replace the stored estimates with pooled estimates.
+  function fromTotals(rows,name="Pooled SDT counts") {
+    const source=fromSummary(rows,name);
+    const counts=rows.map(r=>Object.fromEntries(["condition","group",...countColumns].map(k=>[k,r[k]])));
+    const p=configure(PsyData.make(counts,name,source.example,"sdt"));
+    p.config.correction=source.config.correction;
+    p.kind=source.kind;p.view=source.view;
+    p.sourceWarnings.push("Recalculated from pooled counts. Individual estimates and intervals cannot be recovered from totals.");
+    return p;
+  }
+  function readSummary(p) {
+    const c=p.config,seen=new Set(),warnings=["Stored estimates and methods. Participant records cannot be reconstructed from this summary."];
+    let trials=0;
+    const cells=p.rows.map((row,i)=>{
+      const n=i+2,fail=()=>invalid("Invalid or inconsistent SDT summary in row "+n+".");
+      if([...summaryColumns,"data"].some(k=>typeof row[k]!=="string")||
+        row.aggregation!==c.aggregate||row.correction!==c.correction||
+        row.data!==(p.example?"simulated":"imported")||row.sdt_kind!==p.rows[0].sdt_kind||
+        (row.sdt_kind!==undefined&&!Object.hasOwn(kinds.sdt,row.sdt_kind))||
+        row.sdt_view!==p.rows[0].sdt_view||(row.sdt_view!==undefined&&!["figure","table"].includes(row.sdt_view)))fail();
+      const x=c.x?field(row,c.x,n):"",group=c.group?field(row,c.group,n):"",key=JSON.stringify([x,group]);
+      if(seen.has(key))fail();
+      seen.add(key);
+      const read=k=>row[k]?.trim()?number(row,k,n):null;
+      const integer=k=>{
+        const v=number(row,k,n);
+        if(!Number.isSafeInteger(v)||v<0)fail();
+        return v;
+      };
+      const totals=countColumns.map(integer),people=c.id?integer("participants"):null;
+      const individual=c.aggregate==="participant",units=individual?people:1;
+      if(people===0||!units)fail();
+      trials+=totals.reduce((sum,v)=>sum+v,0);
+      if(trials>=2**52)fail();
+      const audit=auditColumns.map(k=>row[k]?.trim()?integer(k):null);
+      if(audit[0]===null)audit[0]=units;
+      if(audit[0]!==units||audit.slice(1,4).some(v=>v>units))fail();
+      if(audit.slice(1).some(v=>v!==null)&&audit.slice(1).some(v=>v===null))fail();
+      const [h,f,hCalc,fCalc]=["hit_rate","false_alarm_rate","mean_hit_rate_for_z","mean_false_alarm_rate_for_z"].map(read);
+      if([h,f,hCalc,fCalc].some(v=>v!==null&&(v<0||v>1)))fail();
+      const signal=totals[0]+totals[1],noise=totals[2]+totals[3];
+      if(audit[1]!==null){
+        for(const [total,missing,min,max] of [[signal,audit[2],audit[4],audit[5]],[noise,audit[3],audit[6],audit[7]]]){
+          if(min>max||min*units>total||max*units<total||max>total||(min===0)!==(missing>0)||(total===0)!==(missing===units))fail();
+        }
+      }
+      if(c.correction==="none"&&(h!==hCalc||f!==fCalc))fail();
+      if(c.correction==="loglinear"&&[hCalc,fCalc].some(v=>v===0||v===1))fail();
+      if(audit[1]===0&&[h,f].some(v=>v===0||v===1))fail();
+      if((h===null)!==(hCalc===null)||(f===null)!==(fCalc===null)||
+        (h===null)!==(!signal||audit[2]>0)||(f===null)!==(!noise||audit[3]>0))fail();
+      const estimate=(key,base)=>{
+        const mean=read(key),lo=read(base+"_lo95"),hi=read(base+"_hi95");
+        if((lo===null)!==(hi===null)||(lo!==null)!==(mean!==null&&units>=2)||lo!==null&&(lo>mean||hi<mean))fail();
+        return {n:units,mean,lo,hi,sd:null,se:null};
+      };
+      const d=estimate("d_prime","d"),criterion=estimate("criterion_c","c");
+      const unavailable=h===null||f===null||(c.correction==="none"&&audit[1]>0);
+      if((d.mean===null)!==unavailable||(criterion.mean===null)!==unavailable||
+        (d.lo===null)!==(criterion.lo===null))fail();
+      return {x,group,n:people,totals,points:[],h,f,hCalc,fCalc,d,c:criterion,audit};
+    });
+    return finishSDT(p,{cells,warnings,participants:null,used:cells.length,trials,excluded:0,filtered:0});
+  }
+
   function configure(p) {
+    if(p.mode==="sdt"&&isSummary(p.rows))return Object.assign(p,fromSummary(p.rows,p.name));
     const c=p.config, headers=Object.keys(p.rows[0]);
     const get=(...names)=>names.map(key=>headers.find(h=>h.toLowerCase()===key)).find(Boolean)||"";
     c.group=get("group","series");
@@ -2078,6 +2361,8 @@ h2{font-size:18px;font-weight:600}
       c.signalYes="1";c.signalNo="0";
       c.answerYes="1";c.answerNo="0";
     }
+    c.group=hasValues(p.rows,c.group);
+    if(p.mode==="sdt")c.x=hasValues(p.rows,c.x);
     return p;
   }
 
@@ -2110,7 +2395,7 @@ h2{font-size:18px;font-weight:600}
 
   // Validate settings independently of statistical completeness so a partially mapped
   // file can still be reopened and repaired. The host validates the common fields.
-  function validate(p) {
+  function validateConfig(p) {
     const bad=()=>invalid("Invalid plot settings or column names. Check the saved project file.");
     if(!p||!p.config||!p.rows?.[0]||typeof p.mode!=="string"||typeof p.kind!=="string"||
       !Object.hasOwn(kinds,p.mode)||!Object.hasOwn(kinds[p.mode],p.kind))bad();
@@ -2124,14 +2409,24 @@ h2{font-size:18px;font-weight:600}
       if(!availableScales[p.kind].includes(c.scale)||!intervals(p.kind).includes(c.interval)||
         !["80","90","95","99"].includes(c.coverage)||typeof c.target!=="string"||!Object.hasOwn(predictionTargets,c.target))bad();
     }else{
-      if(!["counts","trials"].includes(c.input)||!["participant","pooled"].includes(c.aggregate)||
+      if(!["counts","trials","summary"].includes(c.input)||!["participant","pooled"].includes(c.aggregate)||
         !["none","loglinear"].includes(c.correction))bad();
+      if((c.input==="summary")!==isSummary(p.rows))bad();
+      if(c.input==="summary"){
+        if(Object.entries(summaryConfig(p.rows)).some(([k,v])=>c[k]!==v))bad();
+        if(p.rows.length>120||!["","sdt","simulation"].includes(p.example))bad();
+      }
       for(const key of ["signalYes","signalNo","answerYes","answerNo"])
         if(typeof c[key]!=="string"||c[key].length>128)bad();
     }
     return p;
   }
 
+  function validate(p) {
+    validateConfig(p);
+    if(p.mode==="sdt"&&p.config.input==="summary")readSummary(p);
+    return p;
+  }
   function field(row,key,n) {
     const value=row[key]?.trim();
     if(!value)invalid("Row "+n+" has an empty value in “"+key+"”.");
@@ -2208,7 +2503,7 @@ h2{font-size:18px;font-weight:600}
     if(!counts&&(!c.signalYes||!c.signalNo||!c.answerYes||!c.answerNo||c.signalYes===c.signalNo||c.answerYes===c.answerNo))
       invalid("Use distinct codes for signal and noise, and for yes and no responses.");
     const ids=new Set(),strata=new Map(),warnings=[],cache=new Map();
-    let excluded=0,trials=0,extremes=0;
+    let excluded=0,trials=0;
     for(const [i,row] of p.rows.entries()){
       const n=i+2;
       if(c.valid){
@@ -2249,33 +2544,108 @@ h2{font-size:18px;font-weight:600}
     const offset=c.correction==="loglinear" ? .5 : 0;
     const cells=[...strata.values()].map(s=>{
       const points=[];
+      let signalMin=Infinity,signalMax=0,noiseMin=Infinity,noiseMax=0,extreme=0,noSignal=0,noNoise=0;
       for(const [id,[hit,miss,fa,cr]] of s.people){
-        const name=[s.x,s.group,id].filter(Boolean).join(" · ")||"Pooled data";
-        if(!hit&&!miss||!fa&&!cr)invalid("“"+name+"” needs both signal and noise trials to calculate d′ and c. Check the conditions.");
-        if(!hit||!miss||!fa||!cr){
-          extremes++;
-          if(!offset)invalid("“"+name+"” has a rate of 0 or 1. Select “Add 0.5 per cell” under Correction.");
-        }
-        const zh=normalQuantile(hit+offset,miss+offset,cache),zf=normalQuantile(fa+offset,cr+offset,cache);
-        points.push({id,h:hit/(hit+miss),f:fa/(fa+cr),d:zh-zf,c:-(zh+zf)/2,
-          hCalc:(hit+offset)/(hit+miss+2*offset),fCalc:(fa+offset)/(fa+cr+2*offset)});
+        const signal=hit+miss,noise=fa+cr;
+        signalMin=Math.min(signalMin,signal);signalMax=Math.max(signalMax,signal);
+        noiseMin=Math.min(noiseMin,noise);noiseMax=Math.max(noiseMax,noise);
+        if(!signal)noSignal++;
+        if(!noise)noNoise++;
+        const boundary=!!((signal&&(!hit||!miss))||(noise&&(!fa||!cr)));
+        if(boundary)extreme++;
+        const ok=signal>0&&noise>0&&(offset>0||!boundary);
+        const zh=ok?normalQuantile(hit+offset,miss+offset,cache):null;
+        const zf=ok?normalQuantile(fa+offset,cr+offset,cache):null;
+        points.push({id,signal,noise,boundary,h:signal?hit/signal:null,f:noise?fa/noise:null,
+          d:ok?zh-zf:null,c:ok?-(zh+zf)/2:null,
+          hCalc:signal?(hit+offset)/(signal+2*offset):null,fCalc:noise?(fa+offset)/(noise+2*offset):null});
       }
-      const summary=k=>PsyStats.describe(points.map(v=>v[k]));
+      // Keep the full sample fixed for each estimate. Never drop a person or impute zero.
+      const summary=k=>PsyStats.describe(points.some(v=>v[k]===null)?[]:points.map(v=>v[k]));
       return {x:s.x,group:s.group,n:c.id?s.ids.size:null,totals:s.totals,points,
+        audit:[points.length,extreme,noSignal,noNoise,signalMin,signalMax,noiseMin,noiseMax],
         h:summary("h").mean,f:summary("f").mean,hCalc:summary("hCalc").mean,fCalc:summary("fCalc").mean,
         d:summary("d"),c:summary("c")};
     });
-    if(extremes)warnings.push("A rate of 0 or 1 occurred in "+extremes+(individual?" participant–condition pair":" condition")+(extremes===1?"":"s")+". PsyFig adds 0.5 to every cell for d′ and c. Hit and false alarm rates remain uncorrected.");
-    if(!individual)warnings.push("Pooling gives more weight to participants with more trials. Pooled d′ and c may differ from the means of individual estimates.");
-    if(individual&&cells.some(s=>s.n===1))warnings.push("A 95% t interval requires at least two participants in a condition.");
-    if(individual&&new Set(cells.map(s=>s.n)).size>1)warnings.push("Sample sizes differ across conditions. Each summary includes the participants with valid data in that condition.");
-    if(p.kind==="operating"&&unique(cells.map(s=>s.h+","+s.f)).length<cells.length)
-      warnings.push("Some conditions have identical hit and false alarm rates, so their points overlap. See the table for details.");
-    return {cells,warnings,participants:c.id?ids.size:null,used:p.rows.length-excluded,trials,excluded,filtered:0};
+    if(excluded)warnings.push("Rows removed by the validity flag: "+excluded);
+    if(c.id&&[...strata.values()].some(s=>s.ids.size!==ids.size))
+      warnings.push("Participant sets differ across conditions or groups. Summaries use the IDs present in each cell.");
+    return finishSDT(p,{cells,warnings,participants:c.id?ids.size:null,used:p.rows.length-excluded,trials,excluded,filtered:0});
   }
+  const percent=(n,total)=>n===null?"— / "+total:n+" / "+total+" ("+(100*n/total).toFixed(1)+"%)";
+  function finishSDT(p,a) {
+    const {cells,warnings}=a,individual=p.config.aggregate==="participant";
+    const sum=i=>cells.some(s=>s.audit[i]===null)?null:cells.reduce((n,s)=>n+s.audit[i],0);
+    a.units=sum(0);a.extremes=sum(1);a.missingSignal=sum(2);a.missingNoise=sum(3);
+    if(a.extremes)warnings.push("Units with a raw rate of 0 or 1: "+percent(a.extremes,a.units)+
+      (p.config.correction==="loglinear"?". Add 0.5 to every cell for d′ and c only.":". Without correction, d′ and c are unavailable for affected conditions."));
+    if(a.missingSignal||a.missingNoise)warnings.push("Missing signal trials prevent H. Missing noise trials prevent FA. Either prevents d′ and c. Affected estimates are unavailable for the full condition.");
+    if(!individual)warnings.push("Pooled estimates weight trials and can differ from the mean of individual estimates.");
+    if(individual&&cells.some(s=>s.n===1))warnings.push("A 95% t interval requires at least two participants.");
+    if(p.config.input==="summary"&&new Set(cells.map(s=>s.n)).size>1)warnings.push("Sample sizes differ between rows.");
+    const operating=cells.filter(s=>s.h!==null&&s.f!==null);
+    if(p.kind==="operating"&&unique(operating.map(s=>s.h+","+s.f)).length<operating.length)
+      warnings.push("Some operating points overlap. Check the table.");
+    return a;
+  }
+
+  function diagnostics(p,a) {
+    if(p?.mode!=="sdt")return "";
+    const esc=PsyPlot.esc, c=p.config;
+    const start='<details class="sdt-diagnostics"';
+    const title="Signal detection checks";
+    if(!a?.cells?.[0]?.audit){
+      try{a=analyze(p);}catch(err){
+        return start+' open><summary>'+title+'</summary><p class="note">'+esc(err.message)+'</p></details>';
+      }
+    }
+    const saved=c.input==="summary", individual=c.aggregate==="participant";
+    const level=individual?"Participant × condition":"Pooled conditions";
+    const method=individual?"Calculate within each participant and condition, then average with equal weights.":"Pool counts within each condition before calculating rates and z scores.";
+    const correction=c.correction==="loglinear"?"Add 0.5 to all four counts in every unit for d′ and c only.":"No correction. A rate of 0 or 1 prevents finite d′ and c.";
+    const missing="A dash marks unavailable values. Without signal trials H is unavailable, without noise trials FA is unavailable, and either gap prevents d′ and c. Estimates never silently omit participants.";
+    const source=saved?"Saved estimates. Individual records and unreported diagnostics cannot be recovered from totals.":
+      c.input==="trials"?"Trial data":c.id?"Participant counts":"Aggregate counts";
+    const counts=percent(a.extremes,a.units);
+    const head=title+" · Extreme rates "+counts;
+    let html=start+'><summary>'+esc(head)+'</summary><p class="note">'+esc(source+" · "+level+" · "+method+" "+correction)+'</p>';
+    html+='<p class="note">'+esc("Units with H or FA equal to 0 or 1, counted once: "+counts+
+      " · No signal "+(a.missingSignal??"—")+" · No noise "+(a.missingNoise??"—"))+'</p>';
+    const table=(header,rows)=>'<div class="table-scroll"><table><thead><tr>'+header.map(h=>'<th>'+esc(h)+'</th>').join("")+
+      '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+    const name=s=>[s.x,s.group].filter(Boolean).join(" · ")||"Overall";
+    const range=(lo,hi)=>lo===null?"—":lo===hi?String(lo):lo+"–"+hi;
+    const span=i=>a.cells.some(s=>s.audit[i]===null)?"—":range(
+      Math.min(...a.cells.map(s=>s.audit[i])),Math.max(...a.cells.map(s=>s.audit[i+1])));
+    const sum=i=>a.cells.reduce((n,s)=>n+s.totals[i]+s.totals[i+1],0);
+    html+='<p class="note">'+esc("Signal trials "+sum(0)+" · Noise trials "+sum(2)+
+      " · Per unit (signal / noise) "+span(4)+" / "+span(6))+'</p>';
+    const rates=s=>[s.h,s.f,s.hCalc,s.fCalc].map(v=>format(v,4));
+    const columns=["Raw H","Raw FA","H for z","FA for z"];
+    html+=table(["Condition / group","n","Signal","Noise","Signal per unit","Noise per unit","Extreme","No signal","No noise",
+      ...columns,"d′","c"],a.cells.map(s=>{
+        const [n,boundary,noSignal,noNoise,minS,maxS,minN,maxN]=s.audit;
+        return [name(s),s.n,s.totals[0]+s.totals[1],s.totals[2]+s.totals[3],range(minS,maxS),range(minN,maxN),
+          percent(boundary,n),noSignal,noNoise,...rates(s),format(s.d.mean,4),format(s.c.mean,4)];
+      }));
+    html+='<p class="note">'+esc("H = hit rate. FA = false alarm rate. The z columns show rates after the selected correction. For participant means the z transform precedes averaging. "+missing)+'</p>';
+    if(!saved&&individual){
+      // Bound the rendered DOM and show incomplete records first.
+      const limit=500,rows=[];
+      for(const incomplete of [true,false])for(const s of a.cells)for(const v of s.points){
+        if(rows.length>=limit)break;
+        if((v.d===null)!==incomplete)continue;
+        rows.push([name(s),v.id,v.signal,v.noise,...rates(v),format(v.d,4),format(v.c,4)]);
+      }
+      html+='<details><summary>'+esc("Participant details, unavailable estimates first "+rows.length+" / "+a.units)+'</summary>'+
+        table(["Condition / group","ID","Signal","Noise",...columns,"d′","c"],rows)+'</details>';
+    }
+    return html+'</details>';
+  }
+
   function analyze(p) {
-    validate(p);
-    const a=p.mode==="mixed"?analyzeMixed(p):analyzeSDT(p);
+    validateConfig(p);
+    const a=p.mode==="mixed"?analyzeMixed(p):p.config.input==="summary"?readSummary(p):analyzeSDT(p);
     a.groups=unique(a.cells.map(s=>s.group));a.xLevels=unique(a.cells.map(s=>s.x));
     if(a.cells.length>120||a.groups.length>6)invalid("Filter the data to at most 120 combinations and 6 series.");
     if(p.kind==="random")a.cells.sort((u,v)=>u.mean-v.mean);
@@ -2347,7 +2717,7 @@ h2{font-size:18px;font-weight:600}
       numeric=[["term_or_level","group","estimate","lower","upper","kind","scale","interval","coverage_pct","prediction_target"],
         ...a.cells.map(s=>[s.x,s.group,s.mean,s.lo,s.hi,p.kind,c.scale,c.interval,interval?Number(c.coverage):"",prediction?c.target:""])];
     }else{
-      const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.n>1);
+      const individual=c.aggregate==="participant",useCI=individual&&!table&&p.kind==="indices"&&a.cells.some(s=>s.d.lo!==null);
       title=table?t("Signal Detection Measures","信号検出指標","信号检测指标"):p.kind==="rates"?t("Hit and False Alarm Rates","ヒット率と誤警報率","命中率与虚报率"):
         p.kind==="operating"?t("Operating Points in ROC Space","ROC 空間の動作点","ROC 空间中的操作点"):t("Sensitivity and Response Criterion","感度と反応基準","敏感性与反应判准");
       notes.push(individual?t("Equal-weight participant means.","参加者ごとの指標の等重み平均。","先计算每位参与者的指标，再等权平均。"):t("Trials pooled within each condition.","条件内の全試行を合算。","合并各条件内的全部试次。"));
@@ -2357,12 +2727,13 @@ h2{font-size:18px;font-weight:600}
         t("Equal-variance Gaussian d′ and c use 0.5 added to every cell.","等分散正規モデルの d′ と c は全セルに0.5を加えて算出。","四格计数各加 0.5 后，按等方差正态模型计算 d′ 和 c。"):
         t("Equal-variance Gaussian d′ and c use uncorrected rates.","等分散正規モデルの d′ と c は補正なしで算出。","按等方差正态模型用未经校正的比率计算 d′ 和 c。"));
       if(!table&&p.kind==="operating")notes.push(t("Each point represents one condition. The diagonal marks H = FA.","各点は一つの条件を示す。対角線は H = FA。","每个点代表一个条件。对角线表示 H = FA。"));
+      if(a.cells.some(s=>table||p.kind==="indices"?s.d.mean===null:s.h===null||s.f===null))
+        notes.push(t("A dash marks an unavailable estimate. A missing rate never leads to a smaller analysis sample.","算出できない指標はダッシュで示し、欠測のある参加者を除外して再計算していない。","横线表示无法估计。未因比率缺失而剔除参与者重新计算。"));
       headers.push(...(c.id?["n"]:[]),"H","FA","d′","c");
       rows=a.cells.map(s=>[...rowNames(s),...(c.id?[String(s.n)]:[]),fmt(s.h),fmt(s.f),fmt(s.d.mean),fmt(s.c.mean)]);
       const summary=v=>[v.mean,v.lo,v.hi];
-      numeric=[["condition","group","participants","hit","miss","false_alarm","correct_rejection","hit_rate","false_alarm_rate",
-        "mean_hit_rate_for_z","mean_false_alarm_rate_for_z","d_prime","d_lo95","d_hi95","criterion_c","c_lo95","c_hi95","aggregation","correction"],
-        ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction])];
+      numeric=[[...summaryColumns,...auditColumns,"sdt_kind","sdt_view"],
+        ...a.cells.map(s=>[s.x,s.group,s.n,...s.totals,s.h,s.f,s.hCalc,s.fCalc,...summary(s.d),...summary(s.c),c.aggregate,c.correction,...s.audit,p.kind,table?"table":"figure"])];
     }
     numeric.forEach((row,i)=>row.push(i===0?"data":p.example?"simulated":"imported"));
     title=custom(p.title)||title;
@@ -2391,7 +2762,9 @@ h2{font-size:18px;font-weight:600}
       points.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="2.1" fill="currentColor"/>').join("")+'</svg>'+name+'</button>').join("");
     let html='<section><div class="section-title">'+(mixed?"Mixed-effects model":"Signal detection (yes/no)")+'</div><div class="kinds">'+buttons+'</div></section>';
     html+='<section><div class="section-title">'+(mixed?"Model results":"Data columns")+'<button class="mini" data-expert-order>Reverse order</button></div>';
-    if(mixed){
+    if(!mixed&&c.input==="summary"){
+      html+=tip("Saved SDT estimates. Scale, aggregation and correction are locked. To recalculate, import individual records or explicitly pool the original totals.");
+    }else if(mixed){
       const prediction=p.kind==="mixedPrediction",random=p.kind==="random";
       html+=column("x",prediction?"Condition":random?"Level ID":"Term")+column("group","Series",false)+column("y","Estimate")+
         select("scale","Scale",availableScales[p.kind].map(k=>[k,scales[k][0]]))+
@@ -2424,6 +2797,7 @@ h2{font-size:18px;font-weight:600}
       node.onchange=()=>{
         const key=node.dataset.expert;
         c[key]=node.value.trim();
+        if(["x","group","id","input"].includes(key))delete p.order;
         changed();
       };
     }
@@ -2506,7 +2880,7 @@ h2{font-size:18px;font-weight:600}
       }
       top+=s*.65;
     }
-    const names=a.cells.map(cell=>l.rowNames(cell).join(" · "));
+    const names=a.cells.map(cell=>l.rowNames(cell).join(" · ")+(p.kind==="operating"&&(cell.h===null||cell.f===null)?" —":""));
     const n=names.length;
     let contentBottom;
     if(p.kind==="operating"){
@@ -2531,7 +2905,7 @@ h2{font-size:18px;font-weight:600}
       text(left-3.95*s,bottom-size/2,t("Hit rate (H)","ヒット率（H）","命中率（H）"),"middle",s,false,ink,-90);
       let cursor=legendBelow?bottom+3.8*s:bottom-(size+legendH)/2;
       a.cells.forEach((cell,i)=>{
-        point(left+cell.f*size,bottom-cell.h*size,i);
+        if(cell.h!==null&&cell.f!==null)point(left+cell.f*size,bottom-cell.h*size,i);
         const anchor=legendBelow?pad+(i%columns)*legendW+.7*s:right+2*s;
         point(anchor,cursor+legends[i].length*.59*s,i);
         legends[i].forEach((str,k)=>text(anchor+1.05*s,cursor+(k+.5)*1.18*s,str,"start"));
@@ -2582,7 +2956,7 @@ h2{font-size:18px;font-weight:600}
         titles[j].forEach((str,i)=>text((x0+x1)/2,start+dy-s*(1.24+(titles[j].length-1-i)*1.22),str,"middle",s,true));
         const cells=a.cells.map(cell=>mixed?cell:rates?{mean:cell[key],lo:null,hi:null}:cell[key]);
         const transform=v=>log?Math.log10(v):v;
-        const limits=cells.flatMap(v=>[transform(v.lo??v.mean),transform(v.hi??v.mean)]);
+        const limits=cells.filter(v=>v.mean!==null).flatMap(v=>[transform(v.lo??v.mean),transform(v.hi??v.mean)]);
         const scale=axis(limits,log,rates,panelWidth/s);
         const pos=v=>x0+panelWidth*scale.at(v);
         let before=-Infinity;
@@ -2597,6 +2971,7 @@ h2{font-size:18px;font-weight:600}
         }
         line(x0,bottom+dy,x1,bottom+dy);
         cells.forEach((v,i)=>{
+          if(v.mean===null){text((x0+x1)/2,yPositions[i]+dy,"—","middle",s,false,muted);return;}
           const g=mixed?a.groups.indexOf(a.cells[i].group):j;
           const y=yPositions[i]+dy,color=colors[g];
           if(v.lo!==null&&v.hi!==null){
@@ -2615,7 +2990,7 @@ h2{font-size:18px;font-weight:600}
     if(!Number.isFinite(h)||h>1900)fail();
     return {w,h,shapes,lang:p.lang,title:l.title,note:l.note};
   }
-  globalThis.PsyExpert={example,configure,analyze,build,draw,controls,bind,validate,entries};
+  globalThis.PsyExpert={example,configure,analyze,build,draw,controls,bind,validate,entries,isSummary,fromSummary,fromTotals,diagnostics};
 })();
 
 </script>
@@ -2625,9 +3000,9 @@ h2{font-size:18px;font-weight:600}
   function expert(p){return ["mixed","sdt"].includes(p.mode);}
   function analyze(p){
     if(p.mode==="design")return PsyDesign.analyze(p);
-    if(expert(p))return PsyExpert.analyze(p);
-    if(p.kind==="scatter")return PsyDist.scatter(p);
-    return PsyData.analyze(p);
+    let a=expert(p)?PsyExpert.analyze(p):p.kind==="scatter"?PsyDist.scatter(p):PsyData.analyze(p);
+    if(p.order&&typeof PsyPlan!=="undefined")a=PsyPlan.order(p,a);
+    return p.kind==="contrast"?PsyContrast.analyze(p,a):a;
   }
   function labels(p,a){
     if(p.mode==="design")return PsyDesign.build(p,a);
@@ -2636,16 +3011,18 @@ h2{font-size:18px;font-weight:600}
       l.numericStart=l.table.numericStart??l.numericStart??1;
       return l;
     }
-    return PsyLabels.build(p,a);
+    return p.kind==="contrast"?PsyContrast.build(p,a):PsyLabels.build(p,a);
   }
   function draw(p,a,l){
     if(p.mode==="design")return PsyDesign.draw(p,a,l);
     if(p.view==="table")return PsyPlot.draw(p,a,l);
+    if(p.kind==="contrast")return PsyContrast.draw(p,a,l);
     if(expert(p))return PsyExpert.draw(p,a,l);
     if(["rain","scatter"].includes(p.kind))return PsyDist.draw(p,a,l);
     return PsyPlot.draw(p,a,l);
   }
   function example(id){
+    if(id==="contrast")return PsyContrast.sample();
     if(["flow","timeline","prediction"].includes(id))return PsyDesign.example(id);
     if(["sdt","mixed"].includes(id))return PsyExpert.example(id);
     if(id==="scatter")return PsyDist.example();
@@ -3550,14 +3927,45 @@ h2{font-size:18px;font-weight:600}
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   }
   function csvBlob(rows){return new Blob([PsyData.csv(rows)],{type:"text/csv;charset=utf-8"});}
+  // Append method information after the original columns. Counts apply to the
+  // whole analysis, not the individual cell in this row. The six row counts
+  // after rows_total are mutually exclusive and sum to the input row count.
+  function metadata(p,a,cell) {
+    const c=p.config,aggregate=c.aggregateY??"mean",ci=c.ciMethod??"t";
+    const bootstrap=ci==="bootstrap" && cell.n>=2;
+    const outsidePair=a.outsidePair??0;
+    return {
+      within_participant:aggregate,
+      trim_fraction_per_tail:aggregate==="trimmed"?0.1:"",
+      min_y_inclusive:c.minY??"",max_y_inclusive:c.maxY??"",
+      ci_method:ci,bootstrap_reps:bootstrap?PsyStats.bootstrapReps(cell.n):"",
+      bootstrap_seed:bootstrap?"0x6d2b79f5":"",
+      binary_event:c.binary?c.eventName??"":"",
+      design:c.design,participant_column:c.id,item_column:c.item,
+      rows_total:p.rows.length,rows_used:a.used,rows_filtered:a.filtered-outsidePair,
+      rows_outside_pair:outsidePair,rows_invalid:a.excluded-(a.outOfRange??0),
+      rows_below_min:a.belowMin??0,rows_above_max:a.aboveMax??0
+    };
+  }
   function numeric(p,a){
     const model=p.mode==="model";
     const diff=p.kind==="diff";
     const kind=model?"supplied_estimate":diff?"paired_difference":"participant_mean";
+    const interval=model?(p.config.interval==="ci"?"supplied_95ci":"supplied_95cri"):
+      p.config.ciMethod==="bootstrap"?"participant_percentile_bootstrap_95ci":
+      p.config.ciMethod==="wilson"?"wilson_95ci":"participant_t_95ci";
     const labels=["data","quantity","measure","condition","series","n","trials","estimate","sd","se","lower","upper","interval","scale","condition_column","series_column","filter_column","retained_level","validity_column"];
-    const rows=a.cells.map(c=>[p.example?"simulated":"imported",kind,p.config.y,c.x,c.group,c.n,c.trials,c.mean,c.sd,c.se,c.lo,c.hi,model?p.config.interval==="ci"?"supplied_95ci":"supplied_95cri":"participant_t_95ci",
-      !model&&p.config.binary?(diff?"proportion_difference":"proportion"):"input_units",
-      p.config.x,p.config.group,p.config.filter,p.config.level,model?"":p.config.valid]);
+    const rows=a.cells.map((c,i)=>{
+      const row=[p.example?"simulated":"imported",kind,p.config.y,c.x,c.group,c.n,c.trials,c.mean,c.sd,c.se,c.lo,c.hi,interval,
+        !model&&p.config.binary?(diff?"proportion_difference":"proportion"):"input_units",
+        p.config.x,p.config.group,p.config.filter,p.config.level,model?"":p.config.valid];
+      if(!model){
+        const details=metadata(p,a,c);
+        if(!i)labels.push(...Object.keys(details));
+        row.push(...Object.values(details));
+      }
+      return row;
+    });
     return csvBlob([labels,...rows]);
   }
   function source(p){
@@ -3643,7 +4051,7 @@ h2{font-size:18px;font-weight:600}
       }
     }
   }
-  globalThis.PsyExport={run,numeric,png,save};
+  globalThis.PsyExport={run,numeric,png,save,metadata};
 })();
 
 </script>
@@ -3658,7 +4066,7 @@ h2{font-size:18px;font-weight:600}
     for(const [key,allowed] of Object.entries({view:["figure","table","data","panels"],style:["paper","slide"],lang:["en","ja"],mode:["raw","model","design","sdt","mixed"],palette:["ocean","mono","leaf"],example:["","simulation","imagery","involuntary","recognition","reaction","model","flow","prediction","timeline","sdt","mixed","scatter","rain"]})){
       if(!allowed.includes(source[key]))invalid();
     }
-    if(source.mode==="raw"&&!["rain","scatter","line","dot","paired","swarm","box","diff"].includes(source.kind))invalid();
+    if(source.mode==="raw"&&!["rain","scatter","line","dot","paired","swarm","box","diff","contrast"].includes(source.kind))invalid();
     if(source.mode==="model"&&!["line","dot","forest"].includes(source.kind))invalid();
     if(source.mode==="design"){
       if(!["figure","panels"].includes(source.view))invalid();
@@ -3675,6 +4083,18 @@ h2{font-size:18px;font-weight:600}
     if(source.dpi!==undefined&&![300,600].includes(source.dpi))invalid();
     if(typeof source.name!=="string" || !source.config || !source.labels || !Array.isArray(source.sourceWarnings)||source.sourceWarnings.some(x=>typeof x!=="string"))invalid();
     const defaults=PsyData.make(source.rows,source.name,source.example,source.mode);
+    if(source.order!==undefined&&!PsyPlan.validateOrder(source.order))invalid();
+    if(source.contrast!==undefined&&(source.mode!=="raw"||!PsyContrast.valid(source.contrast)))invalid();
+    if(source.mode==="raw"){
+      const c=source.config;
+      if(c.eventName===undefined&&defaults.config.eventName!==undefined)
+        c.eventName=c.binary&&c.y===defaults.config.y?defaults.config.eventName:"";
+      for(const key of ["aggregateY","minY","maxY","ciMethod"])if(c[key]===undefined)c[key]=defaults.config[key];
+      if(!["mean","median","trimmed","geometric"].includes(c.aggregateY)||
+         !["t","bootstrap","wilson"].includes(c.ciMethod)||
+         [c.minY,c.maxY].some(n=>typeof n!=="string"||n!==""&&!Number.isFinite(Number(n)))||
+         c.eventName!==undefined&&(typeof c.eventName!=="string"||c.eventName.length>120))invalid();
+    }
     source.limits??=defaults.limits;source.pair??=defaults.pair;
     if(!Array.isArray(source.pair)||![0,2].includes(source.pair.length)||source.pair.some(v=>typeof v!=="string"))invalid();
     if(!Array.isArray(source.limits)||source.limits.length!==2||source.limits.some(v=>typeof v!=="string"||!Number.isFinite(Number(v))))invalid();
@@ -3764,6 +4184,631 @@ h2{font-size:18px;font-weight:600}
 
 </script>
 <script>
+// SPDX-License-Identifier: GPL-3.0-only
+// Repeated 2 x 2 contrasts. Columns vary first within each row of the design.
+(() => {
+  "use strict";
+  const defaultWeights=[-1,1,1,-1];
+  const focuses=["interaction","all","simple","main","custom"];
+  function valid(v){
+    return v&&focuses.includes(v.focus)&&[v.x,v.group].every(pair=>Array.isArray(pair)&&pair.length===2&&
+      pair.every(s=>typeof s==="string"&&s.trim())&&pair[0]!==pair[1])&&
+      Array.isArray(v.weights)&&v.weights.length===4&&v.weights.every(Number.isFinite);
+  }
+  function sample(){
+    // A generic repeated design, deliberately different from a between-group trial.
+    const rows=[];
+    for(let i=1;i<=32;i++)for(const modality of ["visual","auditory"])for(const time of ["pre","post"]){
+      const offset=modality==="visual"?0:1,post=Number(time==="post");
+      const score=60+(i%9)-4+Math.round(5*Math.sin(2*i+offset+post*4))+
+        post*(offset?4:12)+offset;
+      rows.push({participant_id:"P"+i,time,modality,score:String(score)});
+    }
+    const p=PsyData.make(rows,"Planned contrasts · 2 × 2","simulation");
+    Object.assign(p.config,{design:"within",x:"time",group:"modality",y:"score"});
+    p.kind="contrast";
+    p.contrast={x:["pre","post"],group:["visual","auditory"],focus:"interaction",weights:defaultWeights.slice()};
+    return p;
+  }
+  function analyze(p,a){
+    const c=p.config;
+    if(p.mode!=="raw"||c.design!=="within"||!c.group)
+      throw Error("Select a within-subjects design and a second repeated factor. Each person must contribute all four cells.");
+    if(c.ciMethod==="wilson")throw Error("Use participant t or bootstrap intervals for paired contrasts.");
+    if(a.xLevels.length!==2||a.groups.length!==2||a.cells.length!==4)
+      throw Error("This contrast requires exactly two levels per factor and four observed cells. Check the filters.");
+    const spec=p.contrast??{x:a.xLevels.slice(),group:a.groups.slice(),focus:"interaction",weights:defaultWeights.slice()};
+    if(!valid(spec)||!spec.x.every(k=>a.xLevels.includes(k))||!spec.group.every(k=>a.groups.includes(k)))
+      throw Error("The saved contrast levels no longer match the data. Reset the contrast order.");
+    const cells=spec.group.flatMap(g=>spec.x.map(x=>a.cells.find(s=>s.group===g&&s.x===x)));
+    const maps=cells.map(s=>new Map(s.points.map(pt=>[pt.id,pt.value])));
+    const ids=Array.from(new Set(maps.flatMap(m=>Array.from(m.keys())))).sort();
+    const incomplete=ids.filter(id=>maps.some(m=>!m.has(id))).length;
+    if(incomplete||maps.some((m,i)=>m.size!==cells[i].points.length))
+      throw Error("Participants missing a condition · "+incomplete+" / "+ids.length+
+        ". Check IDs and trial filters. Between-group and incomplete designs require external model estimates. No one was silently removed.");
+    if(ids.length<2)throw Error("At least two complete participants are required.");
+    const w=spec.weights;
+    const size=w.reduce((s,n)=>s+Math.abs(n),0);
+    if(spec.focus==="custom"&&(!Number.isFinite(size)||!size||Math.abs(w.reduce((s,n)=>s+n,0))>size*1e-12))
+      throw Error("Use finite weights summing to zero, with at least one nonzero weight.");
+    const defs=[
+      ["interaction",defaultWeights],
+      ["a0",[-1,1,0,0]],["a1",[0,0,-1,1]],["b0",[1,0,-1,0]],["b1",[0,1,0,-1]],
+      ["mainA",[-.5,.5,-.5,.5]],["mainB",[.5,.5,-.5,-.5]],["custom",w]
+    ];
+    const selected={interaction:[0,1,2],simple:[1,2,3,4],main:[5,6],all:[0,1,2,3,4,5,6],custom:[7]}[spec.focus];
+    const results=selected.map(index=>{
+      const [key,weights]=defs[index];
+      // Center within person before summing to avoid cancellation at large offsets.
+      const values=ids.map(id=>{
+        let total=0;
+        for(let i=1;i<4;i++)total+=weights[i]*(maps[i].get(id)-maps[0].get(id));
+        return total;
+      });
+      return {key,weights:weights.slice(),...PsyStats.describe(values,c.ciMethod)};
+    });
+    if(results.some(r=>![r.mean,r.se,r.lo,r.hi].every(Number.isFinite)))throw Error("Contrast out of range. Rescale weights or input values.");
+    const warnings=[...a.warnings];
+    if(c.binary)for(const result of results){
+      const max=result.weights.reduce((s,v)=>s+Math.max(0,v),0);
+      if(result.lo< -max-1e-12||result.hi>max+1e-12){
+        warnings.push("At least one interval exceeds its contrast bounds. Endpoints have not been clipped."); break;
+      }
+    }
+    if(results.some(r=>r.lo===r.hi))warnings.push("A zero-width contrast interval can reflect identical observed differences.");
+    return {...a,ciMethod:c.ciMethod||"t",cells,results,spec,groups:spec.group.slice(),xLevels:spec.x.slice(),warnings};
+  }
+  function build(p,a){
+    const t=(en,ja,zh)=>p.lang==="zh"?zh:p.lang==="ja"?ja:en;
+    const l=PsyLabels.build(p,a),c=p.config,sp=a.spec;
+    const [x0,x1]=sp.x.map(l.label),[b0,b1]=sp.group.map(l.label);
+    const A=x1+" − "+x0,B=b0+" − "+b1;
+    const unit=c.binary?100:1;
+    const scale=c.binary?t("pp","ポイント","百分点"):l.y;
+    const mean=t("Average","平均","平均");
+    const labels={
+      interaction:t("Interaction","交互作用","交互作用"),
+      a0:A+" · "+b0,a1:A+" · "+b1,b0:B+" · "+x0,b1:B+" · "+x1,
+      mainA:A+" · "+mean,mainB:B+" · "+mean,
+      custom:t("Custom contrast","指定対比","自定义对比")
+    };
+    const custom=sp.focus==="custom",n=a.results[0].n;
+    const title=(p.lang==="zh"?p.zhText(...p.title):p.title[Number(p.lang==="ja")].trim())||
+      (sp.focus==="interaction"?t("Interaction","交互作用","交互作用"):
+      custom?labels.custom:t("Planned contrasts","計画対比","计划对比"))+" · "+l.y;
+    const extra=p.lang==="zh"?p.zhText(...p.note):p.note[Number(p.lang==="ja")].trim();
+    const direction=custom?sp.group.flatMap(g=>sp.x.map(x=>l.label(x)+" / "+l.label(g)))
+      .map((s,i)=>s+" × "+sp.weights[i]).join(", "):"("+A+") × ("+B+")";
+    const method=c.ciMethod==="bootstrap"?t("participant percentile bootstrap","参加者ブートストラップ・パーセンタイル法","参与者自助法·百分位"):"t";
+    const end=t(". ","。","。");
+    const note=t("Note. ","注．","注：")+(l.tag?l.tag+t(". ","。","。"):"")+
+      (custom?t("Weights","重み","权重"):t("Direction","対比の向き","方向"))+" · "+direction+end+
+      "n = "+n+end+t("Within-person contrasts","参加者内対比の平均","参与者内对比的均值")+(c.binary?t(" in percentage points","（ポイント）","（百分点）"):"")+end+
+      t("Unadjusted 95% CIs","未調整の95%信頼区間","未做多重比较校正的 95% 置信区间")+" ("+method+")"+end+
+      (c.filter?l.label(c.filter)+" = "+l.label(c.level)+end:"")+
+      ((c.minY||c.maxY||(c.aggregateY&&c.aggregateY!=="mean"))?PsyLabels.methodNote(c,p.lang,true,true)+" ":"")+extra;
+    const fmt=v=>{
+      if(!v)return "0";
+      const s=(v*unit).toFixed(p.precision);
+      return Number(s)===0?(v*unit).toExponential(2):s;
+    };
+    const rows=a.results.map(r=>{
+      let lo=fmt(r.lo),hi=fmt(r.hi);
+      if(lo===hi&&r.lo!==r.hi){lo=String(r.lo*unit);hi=String(r.hi*unit);}
+      return [labels[r.key],String(r.n),fmt(r.mean),fmt(r.se),"["+lo+", "+hi+"]"];
+    });
+    const estimate=t("Estimate","推定値","估计值")+(c.binary?" ("+scale+")":"");
+    const headers=[t("Contrast","対比","对比"),"n",estimate,"SE",t("95% CI","95%信頼区間","95% 置信区间")];
+    const numeric=[["contrast","n","estimate","se","lower","upper","unit","ci_method","factor_a","a0","a1","factor_b","b0","b1",
+      "w_a0b0","w_a1b0","w_a0b1","w_a1b1","measure","aggregation","filter","retained_level","validity","min_y","max_y","data"],
+      ...a.results.map(r=>[r.key,r.n,r.mean*unit,r.se*unit,r.lo*unit,r.hi*unit,c.binary?"percentage_points":"input_units",
+        c.ciMethod||"t",c.x,...sp.x,c.group,...sp.group,...r.weights,c.y,c.aggregateY||"mean",c.filter,c.level,c.valid,c.minY||"",c.maxY||"",p.example?"simulated":"imported"])];
+    if(globalThis.PsyExport?.metadata){
+      const audit=PsyExport.metadata(p,a,a.results[0]);
+      const extraFields=Object.keys(audit).filter(k=>!numeric[0].includes(k));
+      numeric[0].push(...extraFields);
+      for(const row of numeric.slice(1))row.push(...extraFields.map(k=>audit[k]));
+    }
+    const number=l.number;
+    return {...l,number,title,note:note.trim(),scale,unit,numericStart:1,numeric,direction,
+      table:{number,title,headers,rows,note:note.trim(),lang:p.lang,numericStart:1}};
+  }
+
+  function draw(p,a,l){
+    const t=(en,ja,zh)=>p.lang==="zh"?zh:p.lang==="ja"?ja:en;
+    const slide=p.style==="slide",w=slide?960:p.width*72/25.4;
+    const pad=slide?30:6,s=slide?17:(p.fontSize||(w<330?8.5:10.5)),space=w-2*pad;
+    const colors=PsyPlot.palettes[p.palette],ink="#192230",quiet="#414c59",rule="#ccd4dc",shapes=[];
+    const measure=(v,b=false)=>PsyPlot.measure(v,s,b)*1.06+2;
+    const fail=()=>{throw Error("Shorten labels, reduce decimal places or use a wider figure or table.");};
+    function text(x,y,str,align="start",bold=false,color=ink,size=s){
+      const width=PsyPlot.measure(str,size,bold)*1.05+1;
+      shapes.push({type:"text",x,y,text:str,align,bold,color,size,width,angle:0});
+    }
+    function line(x1,y1,x2,y2,color=rule,weight=s*.075,dash=false){
+      shapes.push({type:"line",x1,y1,x2,y2,color,weight,dash});
+    }
+    function marker(x,y,i){
+      const r=s*.33,color=colors[i];
+      if(i===1)shapes.push({type:"rect",x:x-r,y:y-r,w:2*r,h:2*r,fill:"#ffffff",color,weight:s*.14});
+      else shapes.push({type:"circle",x,y,r,fill:color,color,weight:0});
+    }
+    let y=pad;
+    function block(str,size,bold=false,color=ink){
+      for(const part of PsyPlot.wrap(str,size,space/1.07,bold)){
+        text(pad,y+size*.65,part,"start",bold,color,size);y+=size*1.32;
+      }
+    }
+    if(slide){block(l.title,26,true);y+=s*.4;}
+    const n="n = "+a.results[0].n,method=p.config.ciMethod==="bootstrap"?"bootstrap":"t";
+    const head=t("Estimate","推定値","估计值")+" [95% "+method+" CI]"+(p.config.binary?" · "+l.scale:"");
+    if(!slide)block([l.tag,n,l.direction].filter(Boolean).join("   ·   "),s,false,quiet);
+    const profile=a.spec.focus==="interaction";
+    const digits=v=>Number(v.toPrecision(4)).toString();
+    if(profile){
+      // A common vertical scale for the four participant means. Offsets move labels only.
+      const points=a.cells.map(c=>c.mean),min=Math.min(...points),max=Math.max(...points);
+      const left=pad+space*(space<32*s?.37:.34),right=w-left;
+      const top=y+s*2.8,bottom=top+s*(slide?4.9:6);
+      const yPos=v=>min===max?(top+bottom)/2:bottom-(v-min)/(max-min)*(bottom-top);
+      const labels=a.groups.map(l.label);
+      const ys=points.map(yPos);
+      const fmt=v=>p.config.binary?digits(v*100)+"%":digits(v);
+      const axes=a.xLevels.map(l.label);
+      if(axes.some(label=>measure(label,true)>right-left-s))fail();
+      for(const [i,x] of [left,right].entries()){
+        text(x,y+s*.85,axes[i],"middle",true);
+        line(x,top-.4*s,x,bottom+.4*s);
+      }
+      if(p.grid!==false)for(const f of [0,.5,1])line(left,top+(bottom-top)*f,right,top+(bottom-top)*f,rule,s*.055);
+      for(let j=0;j<2;j++){
+        const idx=j*2;
+        line(left,ys[idx],right,ys[idx+1],colors[j],s*.16,!!j);
+        marker(left,ys[idx],j);marker(right,ys[idx+1],j);
+      }
+      for(let side=0;side<2;side++){
+        const x=side?right:left,dir=side?1:-1;
+        const pos=[ys[side],ys[side+2]];
+        const sideLabels=labels.map((label,j)=>label+"  "+fmt(points[j*2+side]));
+        const split=sideLabels.some(v=>measure(v)>left-pad-1.25*s);
+        const gap=s*(split?2.65:1.5);
+        if(Math.abs(pos[1]-pos[0])<gap){
+          const first=pos[0]<=pos[1]?0:1;
+          const start=Math.max(top,Math.min(bottom-gap,(pos[0]+pos[1]-gap)/2));
+          pos[first]=start;pos[1-first]=start+gap;
+        }
+        for(let j=0;j<2;j++){
+          const k=j*2+side;
+          const lines=split?[labels[j],fmt(points[k])]:[sideLabels[j]];
+          if(lines.some(str=>measure(str)>left-pad-1.15*s))fail();
+          if(Math.abs(pos[j]-ys[k])>.25*s)line(x+dir*s*.4,ys[k],x+dir*s,pos[j],colors[j]);
+          lines.forEach((str,index)=>text(x+dir*s*1.15,pos[j]+(index-(lines.length-1)/2)*s*1.18,str,side?"start":"end",false,colors[j]));
+        }
+      }
+      y=bottom+s*1.62;
+    }
+    line(pad,y,w-pad,y);
+    const values=l.table.rows.map(row=>row[2]+"  "+row[4]);
+    const numWidth=Math.max(measure(head,true),...values.map(v=>measure(v,true)));
+    const nameWidth=Math.min(space*.38,Math.max(...l.table.rows.map(r=>measure(r[0],true)))+.75*s);
+    const stack=space-nameWidth-numWidth<10*s;
+    if(numWidth>space)fail();
+    text(w-pad,y+.95*s,head,"end",true,quiet);
+    y+=s*1.95;
+    const x0=pad+(stack?0:nameWidth)+s,x1=w-pad-(stack?0:numWidth)-s;
+    const lo=Math.min(0,...a.results.map(v=>Math.min(v.lo,v.mean)*l.unit));
+    const hi=Math.max(0,...a.results.map(v=>Math.max(v.hi,v.mean)*l.unit));
+    const range=hi-lo||1;
+    const min=lo===hi?-.5:lo-.08*range,max=lo===hi?.5:hi+.08*range;
+    const pos=v=>x0+(v-min)/(max-min)*(x1-x0);
+    const rowLayout=l.table.rows.map((row,i)=>{
+      const key=a.results[i].key;
+      const available=(stack?space:nameWidth)/1.07;
+      const parts=row[0].split(" · ");
+      const title=parts.length===2&&measure(row[0])>available&&measure(parts[1])<=available?
+        [...PsyPlot.wrap(parts[0],s,available),parts[1]]:PsyPlot.wrap(row[0],s,available,key==="interaction");
+      const h=stack?(title.length*1.27+3.05)*s:Math.max(2.48,title.length*1.28+.6)*s;
+      const item={key,title,h,top:y,cy:y+(stack?h-1.02*s:h/2)};
+      y+=h;
+      return item;
+    });
+    if(stack)for(const row of rowLayout)line(pos(0),row.cy-s*.73,pos(0),row.cy+s*.73,quiet,s*.085,true);
+    else line(pos(0),rowLayout[0].top,pos(0),y,quiet,s*.085,true);
+    for(const [i,row] of rowLayout.entries()){
+      const {key,title,top,h,cy}=row,main=key==="interaction",r=a.results[i];
+      const color=main?colors[0]:ink;
+      const firstY=stack?top+s*.46:cy-(title.length-1)*.64*s;
+      title.forEach((v,j)=>text(pad,firstY+j*1.28*s,v,"start",main,color));
+      text(w-pad,stack?cy-1.43*s:cy,values[i],"end",main,color);
+      const [x,low,high]=[r.mean,r.lo,r.hi].map(v=>pos(v*l.unit));
+      line(low,cy,high,cy,color,s*.13);
+      for(const u of [low,high])line(u,cy-.29*s,u,cy+.29*s,color,s*.11);
+      shapes.push({type:"circle",x,y:cy,r:s*(main?.39:.31),fill:color,color,weight:0});
+      if(stack&&i<a.results.length-1)line(pad,top+h-.08*s,w-pad,top+h-.08*s,rule,s*.045);
+    }
+    line(x0,y,x1,y,quiet);
+    const ticks=[0];
+    const stepGuess=(max-min)/Math.max(2,Math.min(6,Math.floor((x1-x0)/(3.6*s))));
+    const magnitude=10**Math.floor(Math.log10(stepGuess));
+    const step=magnitude*[1,2,2.5,5,10].find(k=>k*magnitude>=stepGuess);
+    for(let i=1;i<=6;i++)for(const sign of [-1,1]){
+      const v=sign*i*step;
+      if(!Number.isFinite(v)||v<min||v>max)continue;
+      const half=measure(digits(v))/2;
+      if(pos(v)<half||pos(v)>w-half||ticks.some(u=>Math.abs(pos(v)-pos(u))<measure(digits(u))/2+half+.5*s))continue;
+      ticks.push(v);
+    }
+    for(const v of ticks){
+      line(pos(v),y,pos(v),y+s*.28,quiet);
+      text(pos(v),y+s*.97,digits(v),"middle",false,quiet);
+    }
+    y+=s*1.85;
+    if(slide){
+      const foot=PsyPlot.wrap(l.note,14,space/1.07);
+      y=Math.max(y,540-14*1.32*foot.length-16);
+      block(l.note,14,false,quiet);
+    }
+    if(!Number.isFinite(y)||y>(slide?537:1900)||shapes.some(o=>Object.values(o).some(v=>typeof v==="number"&&!Number.isFinite(v))))fail();
+    return {shapes,w,h:slide?540:y+pad,lang:p.lang,title:l.title,note:l.note};
+  }
+  globalThis.PsyContrast={valid,sample,analyze,build,draw};
+})();
+
+</script>
+<script>
+// SPDX-License-Identifier: GPL-3.0-only
+// Portable analysis settings. Only named fields, categorical levels and label pairs are transferable.
+(() => {
+  "use strict";
+  const type="PsyFig.plan.1";
+  const kinds={
+    raw:["line","dot","swarm","box","paired","diff","scatter","rain","contrast"],
+    model:["line","dot","forest"],mixed:["fixed","mixedPrediction","random"],
+    sdt:["indices","rates","operating"]
+  };
+  const columns={
+    raw:["id","item","valid","x","y","group","filter"],
+    model:["x","y","group","lower","upper"],mixed:["x","y","group","lower","upper"],
+    sdt:["id","valid","x","group","hit","miss","falseAlarm","correctRejection","signal","y"]
+  };
+  const options={
+    raw:["design","binary","level","aggregateY","minY","maxY","ciMethod","eventName"],
+    model:["interval","reference"],mixed:["interval","scale","coverage","target"],
+    sdt:["input","aggregate","correction","signalYes","signalNo","answerYes","answerNo"]
+  };
+  const defaults={aggregateY:"mean",minY:"",maxY:"",ciMethod:"t",eventName:""};
+  const own=(o,k)=>Object.hasOwn(o,k);
+  const plain=o=>!!o&&typeof o==="object"&&!Array.isArray(o)&&
+    [null,Object.prototype].includes(Object.getPrototypeOf(o));
+  const exact=(o,keys)=>plain(o)&&Object.keys(o).length===keys.length&&keys.every(k=>own(o,k));
+  const text=(v,n=512)=>typeof v==="string"&&v.length<=n&&!/[\u0000-\u001f\u007f]/.test(v);
+  const list=(a,n)=>Array.isArray(a)&&a.length<=n&&new Set(a).size===a.length&&
+    a.every(v=>text(v)&&v.trim().length>0);
+  function ensure(ok,message="Invalid analysis template. Choose a template saved by PsyFig."){
+    if(!ok)throw Error(message);
+  }
+  function validateOrder(o){
+    if(o===undefined)return true;
+    if(!plain(o)||!exact(o,own(o,"cells")?["x","group","cells"]:["x","group"])||
+       !list(o.x,120)||!list(o.group,6))return false;
+    if(!own(o,"cells"))return true;
+    return Array.isArray(o.cells)&&o.cells.length<=180&&o.cells.every(pair=>
+      Array.isArray(pair)&&pair.length===2&&pair.every((k,i)=>Number.isInteger(k)&&k>=0&&
+        k<Math.max(1,(i?o.group:o.x).length)))&&new Set(o.cells.map(String)).size===o.cells.length;
+  }
+  function allowed(p){
+    return !!p&&own(kinds,p.mode)&&p.config?.input!=="summary"&&p.rows?.length>0&&
+      !(p.mode==="sdt"&&globalThis.PsyExpert?.isSummary?.(p.rows));
+  }
+  function levels(p,a){
+    const x=["random","scatter"].includes(p.kind)?[]:(a.allLevels||a.xLevels).filter(Boolean);
+    return {x,group:p.kind==="random"?[]:a.groups.filter(Boolean)};
+  }
+  function ordering(p,a){
+    const o=levels(p,a);
+    if(p.config.reverse)o.x.reverse();
+    const expert=["mixed","sdt"].includes(p.mode);
+    if(expert&&p.kind!=="random"||!expert&&o.group.length&&!["diff","contrast","scatter"].includes(p.kind)){
+      o.cells=a.cells.map(row=>[row.x?o.x.indexOf(row.x):0,row.group?o.group.indexOf(row.group):0]);
+      if(expert&&p.config.reverse)o.cells.reverse();
+      if(!expert)o.cells.sort(([x,g],[y,h])=>g-h||x-y);
+    }
+    return o;
+  }
+  // Never reorder source observations. New levels follow the known ones.
+  function order(p,a){
+    const o=p.order;
+    if(!o||!validateOrder(o)||p.kind==="random"||p.kind==="contrast"||!a.cells)return a;
+    const arrange=(values,keys,reverse=false)=>{
+      const preferred=keys.filter(k=>values.includes(k));
+      if(reverse)preferred.reverse();
+      return [...preferred,...values.filter(v=>!keys.includes(v))];
+    };
+    const rev=p.config.reverse;
+    const group=arrange(a.groups,o.group);
+    const x=p.kind==="diff"?a.xLevels:arrange(a.xLevels,o.x,rev);
+    const ranks=new Map();
+    if(o.cells&&["sdt","mixed"].includes(p.mode)){
+      const ranksInOrder=rev?o.cells.slice().reverse():o.cells;
+      ranksInOrder.forEach(([i,j],n)=>ranks.set(JSON.stringify([o.x[i]||"",o.group[j]||""]),n));
+    }
+    const rank=r=>ranks.get(JSON.stringify([r.x,r.group]))??ranks.size;
+    const cells=a.cells.slice().sort((u,v)=>rank(u)-rank(v)||group.indexOf(u.group)-group.indexOf(v.group)||
+      x.indexOf(u.x)-x.indexOf(v.x));
+    const result={...a,xLevels:x,groups:group,cells};
+    if(a.allLevels)result.allLevels=arrange(a.allLevels,o.x,rev);
+    return result;
+  }
+  const fields=mode=>[...columns[mode],...options[mode],"reverse"];
+  function labelKeys(t){
+    const c=t.config;
+    const keys=[c.x,c.y,c.group,c.filter,c.level,...t.order.x,...t.order.group];
+    if(t.mode==="raw"&&c.binary)keys.push("false_rate","hit_rate");
+    return new Set(keys.filter(Boolean));
+  }
+  function validate(t){
+    ensure(plain(t)&&t.type===type&&typeof t.mode==="string"&&own(kinds,t.mode)&&kinds[t.mode].includes(t.kind));
+    const special=t.kind==="contrast";
+    ensure(exact(t,["type","mode","kind","config","order","pair","labels",...(special?["contrast"]:[])]));
+    const c=t.config,o=t.order;
+    ensure(exact(c,fields(t.mode))&&typeof c.reverse==="boolean"&&o&&validateOrder(o));
+    ensure(columns[t.mode].every(k=>text(c[k],128)));
+    // Never serialize ID values as axis labels, group names or a selected filter level.
+    const names=[c.group,c.filter,...(["scatter","random"].includes(t.kind)?[]:[c.x])].filter(Boolean);
+    ensure(names.every(k=>k!==c.id&&k!==c.item&&!/^(?:(?:participant|subject|item)[_ -]?)?id$|^(?:participant|subject|pid)$/i.test(k)),
+      "ID columns cannot supply template levels or filters.");
+    ensure(list(t.pair,2)&&t.pair.length===(t.kind==="diff"?2:0)&&t.pair.every(x=>o.x.includes(x)));
+    ensure(["scatter","random"].includes(t.kind)?!o.x.length:!!c.x===!!o.x.length);
+    ensure(t.kind==="random"?!o.group.length:!!c.group===!!o.group.length);
+    const keys=labelKeys(t);
+    ensure(plain(t.labels)&&Object.entries(t.labels).every(([key,v])=>keys.has(key)&&
+      !["__proto__","prototype","constructor"].includes(key)&&Array.isArray(v)&&v.length===2&&v.every(s=>text(s))));
+    if(t.mode==="raw"){
+      const finite=s=>text(s,64)&&(s===""||(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s)&&Number.isFinite(Number(s))));
+      ensure(["unspecified","within","between"].includes(c.design)&&typeof c.binary==="boolean"&&
+        text(c.level)&&!!c.filter===!!c.level&&text(c.eventName,120)&&["mean","median","trimmed","geometric"].includes(c.aggregateY)&&
+        ["t","bootstrap","wilson"].includes(c.ciMethod)&&finite(c.minY)&&finite(c.maxY)&&
+        (!c.minY||!c.maxY||Number(c.minY)<=Number(c.maxY))&&(!c.binary||c.aggregateY==="mean"&&!c.minY&&!c.maxY));
+    }else if(t.mode==="model"){
+      ensure(["ci","cri"].includes(c.interval)&&["none","0","1"].includes(c.reference));
+    }else if(t.mode==="sdt"){
+      ensure(["counts","trials"].includes(c.input)&&["participant","pooled"].includes(c.aggregate)&&
+        ["none","loglinear"].includes(c.correction)&&["signalYes","signalNo","answerYes","answerNo"].every(k=>text(c[k],128)));
+    }else{
+      ensure(["ci","cri","pi","none"].includes(c.interval)&&["80","90","95","99"].includes(c.coverage)&&
+        ["unspecified","conditional","fixed","marginal"].includes(c.target)&&
+        ["coefficient","logit","odds","ratio","linear","response","probability","deviation"].includes(c.scale));
+    }
+    if(special){
+      const b=t.contrast;
+      ensure(exact(b,["x","group","focus","weights"])&&["x","group"].every(k=>list(b[k],2)&&
+        b[k].length===2&&b[k].every(v=>o[k].includes(v)))&&["all","interaction","simple","main","custom"].includes(b.focus)&&
+        Array.isArray(b.weights)&&b.weights.length===4&&b.weights.every(Number.isFinite));
+    }
+    return t;
+  }
+  function make(p,analysis){
+    ensure(allowed(p),"Analysis templates require source observations or model estimates.");
+    const a=analysis||PsyStudio.analyze(p);
+    ensure(a?.xLevels&&a.groups&&a.cells);
+    const c={...defaults,...p.config},config=Object.fromEntries(fields(p.mode).map(k=>[k,c[k]]));
+    if(p.mode==="raw"&&!config.filter)config.level="";
+    const t={type,mode:p.mode,kind:p.kind,config,order:ordering(p,a),
+      pair:p.kind==="diff"?a.xLevels.slice():[],labels:{}};
+    if(p.kind==="contrast"){
+      const b=a.spec||p.contrast||{};
+      t.contrast={x:(b.x?.length?b.x:a.xLevels).slice(),group:(b.group?.length?b.group:a.groups).slice(),
+        focus:b.focus??"interaction",weights:(b.weights||[-1,1,1,-1]).slice()};
+    }
+    const keys=labelKeys(t);
+    t.labels=Object.fromEntries(Object.entries(p.labels||{}).filter(([key])=>keys.has(key)).map(([k,v])=>[k,v.slice()]));
+    // Built-in demo labels can otherwise disappear when a plan is applied
+    // to a raw file. Only carry known, visible factor and measure names.
+    if(p.example&&p.example!=="simulation"&&p.kind!=="random"){
+      const resolved=PsyStudio.expert(p)?PsyExpert.entries(p,a):PsyLabels.entries(p,a);
+      const entries=new Map(Object.entries(t.labels));
+      for(const [key,en,ja] of resolved){
+        if(!keys.has(key)||!en||!ja)continue;
+        entries.set(key,[en,ja]);
+        if(p.example==="recognition"&&c.binary&&c.y==="response"&&["false_rate","hit_rate"].includes(key))
+          entries.set(c.y,[en,ja]);
+      }
+      t.labels=Object.fromEntries(entries);
+    }
+    return validate(t);
+  }
+  function apply(p,template){
+    const t=structuredClone(validate(template));
+    ensure(allowed(p)&&p.mode===t.mode,"Choose data of the same type as the analysis template.");
+    for(const key of columns[t.mode]){
+      const column=t.config[key];
+      ensure(!column||own(p.rows[0],column),"Missing column in the current data: "+column);
+    }
+    // All changes stay in the candidate until the caller confirms replacing the settings.
+    const q={...p,config:{...p.config,...t.config},kind:t.kind,labels:t.labels,pair:t.pair,order:t.order};
+    if(t.contrast)q.contrast=t.contrast;
+    else delete q.contrast;
+    const a=PsyStudio.analyze(q),present=levels(q,a);
+    for(const key of ["x","group"])for(const value of t.order[key])
+      ensure(present[key].includes(value),"Missing condition or group in the current data: "+value);
+    if(t.order.cells){
+      const observed=new Set(a.cells.map(s=>JSON.stringify([s.x,s.group])));
+      for(const [i,j] of t.order.cells)ensure(observed.has(JSON.stringify([t.order.x[i]||"",t.order.group[j]||""])),
+        "A condition and group combination is missing from the current data.");
+    }
+    return q;
+  }
+  function sample(mode){
+    ensure(["raw","rain","scatter","sdt","mixed","model"].includes(mode));
+    let rows;
+    // Use codes with the same meaning after a CSV round trip in either output language.
+    if(mode==="sdt"){
+      const codes=new Map();
+      rows=PsyExpert.example("sdt").rows.map(row=>{
+        if(!codes.has(row.condition))codes.set(row.condition,String(codes.size+1));
+        return {...row,condition:codes.get(row.condition)};
+      });
+    }
+    else if(mode==="mixed")rows=["condition","group"].map((term,i)=>({
+      term,estimate:["0.34","-0.18"][i],lower:["0.07","-0.36"][i],upper:["0.61","0"][i]}));
+    else if(mode==="model")rows=[["condition",".30",".12",".48"],["group",".15","-.04",".34"],
+      ["interaction","-.08","-.21",".05"]].map(([term,estimate,lower,upper])=>({term,estimate,lower,upper}));
+    else if(mode==="scatter")rows=PsyDist.example().rows;
+    else rows=["pre","post"].flatMap((condition,j)=>Array.from({length:16},(_,i)=>({
+      participant_id:"P"+String(i+1).padStart(2,"0"),condition,score:String(40+(i*7)%17+j*(2+i%5))})));
+    const p=PsyData.make(rows,"PsyFig-"+mode,"simulation",["raw","rain","scatter"].includes(mode)?"raw":mode);
+    if(mode==="mixed"||mode==="sdt")PsyExpert.configure(p);
+    if(p.mode==="raw")p.kind=mode==="raw"?"dot":mode;
+    if(mode==="scatter")Object.assign(p.config,{x:"pre",y:"post"});
+    return p;
+  }
+  globalThis.PsyPlan={type,make,apply,order,validateOrder,sample};
+})();
+
+</script>
+<script>
+// SPDX-License-Identifier: GPL-3.0-only
+(() => {
+  "use strict";
+  const esc=v=>PsyPlot.esc(v??"");
+  const aggregation=[["mean","Mean"],["median","Median"],["trimmed","Trim 10% per tail"],["geometric","Geometric mean"]];
+  const intervals=[["t","Participant t"],["bootstrap","Participant bootstrap"],["wilson","Wilson · independent"]];
+  const choices=[["interaction","Interaction + A effects"],["simple","Four simple effects"],["main","Two main effects"],["all","All seven contrasts"],["custom","Custom weights"]];
+  const designs=[["unspecified","Unconfirmed"],["within","Within subjects"],["between","Between subjects"]];
+  const label=(options,value)=>options.find(row=>row[0]===value)?.[1]||"";
+  const levels=(p,key)=>[...new Set(p.rows.map(row=>row[key]))].filter(Boolean);
+  function event(c){
+    return '<label class="row"><span>1 means</span><input maxlength="120" data-role="eventName" placeholder="Describe event" value="'+esc(c.eventName)+'"></label>';
+  }
+  function controls(p,select){
+    const c=p.config;
+    if(p.mode!=="raw")return "";
+    let html="";
+    if(p.kind!=="scatter"){
+      const methods=c.binary&&c.design!=="within"&&!["diff","paired","contrast"].includes(p.kind)?intervals:intervals.slice(0,2);
+      if(c.ciMethod==="wilson"&&methods.length===2)methods.push(intervals[2]);
+      html+=c.binary?event(c):select("aggregateY","Per person",aggregation,c.aggregateY||"mean")+
+        '<div class="row"><span>Keep Y</span><input data-role="minY" type="number" step="any" aria-label="Minimum included value" placeholder="Min" value="'+esc(c.minY)+'">–<input data-role="maxY" type="number" step="any" aria-label="Maximum included value" placeholder="Max" value="'+esc(c.maxY)+'"></div>';
+      html+=select("ciMethod","95% CI",methods,c.ciMethod||"t");
+      if(c.ciMethod==="wilson")html+='<p class="note">Only for one independent observation per person. Verify independence before use.</p>';
+    }
+    return html+(p.kind==="contrast"?'<div id="contrastSettings">'+contrastSettings(p.contrast,select)+'</div>':"");
+  }
+  function contrastSettings(sp,select){
+    const reset='<button type="button" class="mini" data-flip="reset">Reset order</button>';
+    let html='<div class="section-title">Planned contrasts'+(sp?reset:"")+'</div>';
+    if(!sp)return html+'<p class="note">Set condition A and group B to two repeated factors. Select within subjects. Each person needs all four cells.</p>';
+    html+=select("focus","Show",choices,sp.focus);
+    for(const [key,name] of [["x","A"],["group","B"]]){
+      const pair=key==="x"?[...sp.x].reverse():sp.group;
+      html+='<button type="button" class="flip" data-flip="'+key+'"><b>'+name+'</b><span>'+esc(pair.join(" − "))+'</span><strong>⇄ Swap</strong></button>';
+    }
+    if(sp.focus==="custom"){
+      html+='<p class="note">One weight per cell. Sum to zero. Swapping levels reassigns the weights in this order.</p><div class="weights">';
+      sp.group.forEach((g,j)=>sp.x.forEach((x,i)=>{
+        const k=2*j+i;
+        html+='<label><span>'+esc(x+" / "+g)+'</span><input type="number" step="any" data-role="w'+k+'" value="'+sp.weights[k]+'"></label>';
+      }));
+      html+='</div>';
+    }else html+='<p class="note">Both factors must be repeated. Subtract the second A effect from the first for the interaction. Main effects weight levels equally.</p>';
+    return html;
+  }
+  function set(p,key,value){
+    const c=p.config;
+    if(key==="focus"&&p.contrast){p.contrast.focus=value;return;}
+    if(/^w[0-3]$/.test(key)&&p.contrast){
+      if(value===""||!Number.isFinite(Number(value)))throw Error("Enter a finite weight.");
+      p.contrast.weights[Number(key[1])]=Number(value);
+      return;
+    }
+    // Changing the subset invalidates an outcome alias inherited from a demo.
+    if(["filter","level","binary","y"].includes(key)&&c[key]!==value&&c.y==="response"&&
+       Object.hasOwn(p.labels,c.y)&&["false_rate","hit_rate"].some(k=>Object.hasOwn(p.labels,k)&&
+         p.labels[k].every((s,j)=>p.labels[c.y][j]===s)))delete p.labels[c.y];
+    c[key]=value;
+    if(["x","group","filter","level","valid","id"].includes(key)){
+      p.pair=[];delete p.order;
+      if(["x","group"].includes(key))delete p.contrast;
+    }
+    if(["y","binary"].includes(key)){p.limits=["",""];delete c.eventName;}
+    if(key==="filter")c.level="";
+    if(key==="y"){c.binary=false;c.minY=c.maxY="";c.aggregateY="mean";}
+    if(key==="binary"&&value){c.aggregateY="mean";c.minY=c.maxY="";}
+    if((key==="y"||key==="binary"||key==="design"&&value==="within")&&c.ciMethod==="wilson")c.ciMethod="t";
+    if(key==="x")c.reverse=false;
+    if(key==="design"&&value!=="within"&&["diff","paired"].includes(p.kind))p.kind="dot";
+  }
+  function summary(p,a){
+    if(p.view==="panels")return "";
+    if(p.mode==="sdt")return PsyExpert.diagnostics(p,a);
+    if(p.mode!=="raw"||!a)return "";
+    const c=p.config,scatter=p.kind==="scatter";
+    const keep=[c.filter?c.filter+" = "+c.level:"All trial types",c.valid?c.valid+" = valid":""];
+    const measure=scatter?c.x+" × "+c.y:c.y+(c.binary?" · 1 = "+(c.eventName||"unspecified event"):"");
+    const stats=[measure,...keep,scatter?"Paired means":"Per person · "+label(aggregation,c.aggregateY||"mean"),
+      a.participants+" people",a.used+" / "+p.rows.length+" rows"].filter(Boolean);
+    if(!scatter&&(c.minY||c.maxY))stats.push((c.minY||"−∞")+" ≤ Y ≤ "+(c.maxY||"∞"));
+    const out=a.outOfRange||0,pair=a.outsidePair||0;
+    const detail=["ID · "+c.id,scatter?"":label(designs,c.design),c.x,c.group,
+      scatter?"":label(intervals,c.ciMethod||"t")+" · 95% CI",
+      "Trial filter "+(a.filtered-pair),"Outside pair "+pair,"Invalid "+(a.excluded-out),
+      "Below "+(a.belowMin||0),"Above "+(a.aboveMax||0)];
+    let html='<details><summary>'+esc(stats.join(" · "))+'</summary><p class="note">'+esc(detail.filter(Boolean).join(" · "))+'</p>';
+    if(a.spec){
+      const [x0,x1]=a.spec.x,fmt=v=>Number((v*(c.binary?100:1)).toPrecision(6))+(c.binary?"%":"");
+      const change=v=>Number(((v[1].mean-v[0].mean)*(c.binary?100:1)).toPrecision(6));
+      const table=a.groups.map((g,j)=>{
+        const b=a.cells.slice(2*j,2*j+2);
+        return "<tr><td>"+esc(g)+"</td><td>"+fmt(b[0].mean)+"</td><td>"+fmt(b[1].mean)+"</td><td>"+change(b)+"</td></tr>";
+      });
+      html+='<div class="table-scroll"><table><thead><tr><th>'+esc(c.group)+'</th><th>'+esc(x0)+'</th><th>'+esc(x1)+'</th><th>'+esc(x1+" − "+x0)+(c.binary?" (pp)":"")+'</th></tr></thead><tbody>'+table.join("")+'</tbody></table></div>';
+      const interaction=a.results.find(r=>r.key==="interaction");
+      if(interaction){
+        const unit=c.binary?100:1;
+        const parts=a.results.slice(1,3).map(r=>"("+Number((r.mean*unit).toPrecision(6))+")");
+        const formula=parts.join(" − ")+" ≈ "+Number((interaction.mean*unit).toPrecision(6))+(c.binary?" pp":"");
+        html+='<p class="note">Interaction · '+esc(formula)+' · Rounded display, full precision for calculation.</p>';
+      }
+    }
+    return html+'</details>';
+  }
+  function rawReview(q,select,toggle){
+    const c=q.config,cols=Object.keys(q.rows[0]);
+    const col=(k,label,optional=false)=>select(k,label,cols,c[k],optional?"None":"Select");
+    return '<p class="note">Check the proposed columns and trial subset. Column names alone do not determine your research question. For a yes rate on only one type of trial, select that type below.</p>'+
+      col("id","Participant")+col("x","Condition")+col("group","Group",true)+col("y","Measure")+
+      select("design","Design",designs,c.design)+toggle("binary","Binary response (0 or 1)",c.binary)+(c.binary?event(c):"")+
+      col("filter","Trial type",true)+(c.filter?select("level","Keep value",levels(q,c.filter),c.level,"Select"):"")+
+      col("valid","Validity flag",true)+col("item","Item ID",true)+'<div id="checkResult"></div>';
+  }
+  function result(q){
+    try{
+      const a=PsyStudio.analyze(q);
+      return summary(q,a)+'<p class="note">'+esc(a.warnings.join(" "))+'</p>';
+    }catch(e){return '<p class="message">'+esc(e.message)+'</p>';}
+  }
+  function summaryType(rows){
+    if(PsyExpert.isSummary(rows))return "sdt";
+    const keys=Object.keys(rows[0]||{});
+    const matches=fields=>fields.every(k=>keys.includes(k));
+    return [["quantity","series","measure","condition_column","estimate","data"],
+      ["term_or_level","coverage_pct","prediction_target","estimate","interval"],
+      ["pearson_r","mean_x","mean_y","retained_level"],["contrast","w_a0b0","w_a1b1","ci_method"]].some(matches)?"estimates":"";
+  }
+  function dual(p,board,ask){
+    if(board.items.length&&!ask("This demo will replace all current panels, including saved panel copies in this workspace. Continue?"))return null;
+    const q=PsyStudio.pairedSDT();
+    for(const key of ["lang","style","journal","journalBase","width","palette","grid","precision","format","dpi","fontSize"]){
+      if(key in p){q[key]=p[key];for(const item of q.board.items)item[key]=p[key];}
+    }
+    return q;
+  }
+  globalThis.PsyWorkflow={controls,contrastSettings,set,summary,rawReview,result,summaryType,dual};
+})();
+
+</script>
+<script>
 (function(){
   "use strict";
   const $=id=>document.getElementById(id);
@@ -3787,11 +4832,13 @@ h2{font-size:18px;font-weight:600}
     return '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="'+icons[key]+'"/></svg>';
   }
   const examples={
+    contrast:["Planned contrasts · 2 × 2","Two within-subject factors and the difference of differences"],
     flow:["Procedure flowchart","Steps and branches"],timeline:["Trial timeline","Events drawn to scale"],prediction:["Theoretical predictions","Hypothetical values by condition"],
     rain:["Raincloud","Distribution and individual scores"],scatter:["Scatterplot","Pearson r and linear fits"],
     sdt:["Signal detection","Sensitivity, bias and operating points"],mixed:["Mixed-effects model","Fixed effects, predictions and random effects"],
     imagery:["Imagery vividness","Repeated ratings"],involuntary:["Involuntary memory","Paired binary responses"],recognition:["Recognition","Hits and false alarms"],reaction:["Response time","Paired observations"],model:["Model contrasts","Estimates and intervals"]};
   const kinds={
+    contrast:["Contrasts","M4 4L34 13M4 13L34 4M4 23h30M18 18v10",[[4,4],[4,13],[34,13],[34,4],[24,23]]],
     rain:["Raincloud","M3 13Q7 2 13 9T25 5Q30 2 36 13ZM7 19h22m-16-2h10v4H13z",[[8,25],[14,24],[19,26],[26,24],[31,25]]],
     scatter:["Scatter","M3 24L37 4",[[6,18],[12,23],[15,13],[19,17],[25,8],[31,12],[34,4]]],
     line:["Interaction","M4 22L19 11 35 6 M4 10l15 6 16 4",[[4,22],[19,11],[35,6],[4,10],[19,16],[35,20]]],
@@ -3813,7 +4860,7 @@ h2{font-size:18px;font-weight:600}
   function pendingPanel(){
     if(editing<0)return false;
     const old=board.items[editing];
-    return ["kind","rows","diagram","config","labels","title","note","limits","full","pair"].some(k=>JSON.stringify(old[k])!==JSON.stringify(p[k]));
+    return ["kind","rows","diagram","config","labels","title","note","limits","full","pair","contrast","order"].some(k=>JSON.stringify(old[k])!==JSON.stringify(p[k]));
   }
   const packed=()=>({...p,...(board.items.length?{board}:{}),...(editing>=0?{editing}:{})});
   const panelID=i=>String.fromCharCode(65+i);
@@ -3867,13 +4914,13 @@ h2{font-size:18px;font-weight:600}
     const advanced=$("advanced")?.open||!!c.filter;
     const scatter=p.kind==="scatter";
     const filters=c.filter?[...new Set(p.rows.map(row=>row[c.filter]))].filter(Boolean):[];
-    const options=model?["forest","dot","line"]:["line","dot","paired","swarm","box","rain","scatter","diff"];
+    const options=model?["forest","dot","line"]:["line","dot","paired","swarm","box","rain","scatter","diff","contrast"];
     let html='<section><div class="section-title">Chart type</div><div class="kinds">'+options.map(kindButton).join("")+'</div></section>';
-    html+='<section><div class="section-title">'+(model?"Model estimates":"Map columns")+(scatter?"":'<button id="reverse" title="Reverse the order of conditions" class="mini">'+icon("swap")+'Reverse</button>')+'</div>';
+    html+='<section><div class="section-title">'+(model?"Model estimates":"Map columns")+(scatter||p.kind==="contrast"?"":'<button id="reverse" title="Reverse the order of conditions" class="mini">'+icon("swap")+'Reverse</button>')+'</div>';
     if(!model)html+=col("id","Participant",true);
-    html+=col("x",scatter?"X value":"Condition",true)+col("y",scatter?"Y value":model?"Estimate":"Measure",true)+col("group","Group");
+    html+=col("x",p.kind==="contrast"?"Factor A":scatter?"X value":"Condition",true)+col("y",scatter?"Y value":model?"Estimate":"Measure",true)+col("group",p.kind==="contrast"?"Factor B":"Group",p.kind==="contrast");
     if(model)html+=col("lower","Lower",true)+col("upper","Upper",true)+select("interval","Interval",[["ci","95% confidence"],["cri","95% credible"]],c.interval);
-    else html+=(scatter?'<p class="note">Select two numeric columns. Each dot represents one participant. Each group has its own fit.</p>':select("design","Design",[["unspecified","Choose a design"],["within","Within subjects"],["between","Between subjects"]],c.design))+
+    else html+=(scatter?'<p class="note">Select two numeric columns. Each dot represents one participant. Each group has its own fit.</p>':select("design",p.kind==="contrast"?"Both factors":"Design",[["unspecified","Choose a design"],["within","Within subjects"],["between","Between subjects"]],c.design))+
       '<details id="advanced" '+(advanced?"open":"")+'><summary>Trial filters and measures</summary>'+toggle("binary","Binary response (0 or 1)",c.binary)+col("filter","Filter")+(c.filter?select("level","Keep value",filters,c.level,"Choose"):"")+col("valid","Valid trial")+col("item","Item ID")+'</details>';
     if(model&&p.kind==="forest")html+=select("reference","Reference",[["none","None"],["0","0 · Difference"],["1","1 · Ratio"]],c.reference);
     if(!model&&p.kind==="diff"&&c.x){
@@ -3884,7 +4931,7 @@ h2{font-size:18px;font-weight:600}
         html+=select("to","Compare",levels,pair[1])+select("from","Subtract",levels,pair[0]);
       }
     }
-    return html+'</section>';
+    return html+PsyWorkflow.controls(p,select)+'</section>';
   }
   function panelControls(){
     const rows=board.items.map((v,i)=>{
@@ -3900,6 +4947,9 @@ h2{font-size:18px;font-weight:600}
     const c=p.config,panels=p.view==="panels",design=p.mode==="design"&&!panels,expert=PsyStudio.expert(p)&&!panels;
     const presetWidth=[85,174].includes(p.width)?p.width:"custom";
     let html=panels?panelControls():design?PsyDesign.controls(p):expert?PsyExpert.controls(p):standardControls();
+    if(!panels&&!design&&p.config.input!=="summary"){
+      html+='<section><div class="section-title">Analysis plan</div><div class="plan-actions"><button class="mini" id="savePlan">Save settings</button><button class="mini" id="openPlan">Apply plan</button></div></section>';
+    }
     if(!design){
       html+='<section><div class="section-title">Labels<button class="mini" id="edit">'+icon("edit")+'Edit labels</button></div>';
       html+='<label class="row"><span>Number</span><input type="number" min="1" max="999" step="1" data-role="number" value="'+(panels?board:p).number+'"></label></section>';
@@ -3915,7 +4965,7 @@ h2{font-size:18px;font-weight:600}
     if(p.view!=="table"){
       html+='<div class="row"><span>Colors</span><div class="palette">'+[["ocean","Blue and orange","#176c94","#c15b21"],["mono","Grayscale","#141414","#9d9d9d"],["leaf","Green and purple","#19694f","#80539f"]].map(([k,title,left,right])=>'<button aria-label="'+title+'" title="'+title+'" data-color="'+k+'" class="'+(p.palette===k?"on":"")+'"><span class="swatch" style="background:'+left+'"></span><span class="swatch" style="background:'+right+'"></span></button>').join("")+'</div></div>';
       if(!design||p.kind==="prediction")html+=toggle("grid","Grid lines",p.grid!==false);
-      if(!panels&&!design&&!expert){
+      if(!panels&&!design&&!expert&&p.kind!=="contrast"){
       if(!["forest","diff"].includes(p.kind))html+=toggle("full",c.binary?"Show full 0–1 range":"Include zero",p.full);
       html+='<div class="row"><span>Range</span><input type="number" step="any" placeholder="Auto" aria-label="Minimum" data-role="min" value="'+esc(p.limits[0])+'">–<input type="number" step="any" placeholder="Auto" aria-label="Maximum" data-role="max" value="'+esc(p.limits[1])+'"></div>';
       }
@@ -3948,6 +4998,10 @@ h2{font-size:18px;font-weight:600}
         finally{e.target.value="";}
       };
     }
+    if($("savePlan")){
+      $("savePlan").onclick=savePlan;
+      $("openPlan").onclick=()=>{importData();$("fileInput").accept=".json";$("fileInput").click();};
+    }
     if(design)PsyDesign.bind($("controls"),p,changed);
     else $("edit").onclick=edit;
     if(expert)PsyExpert.bind($("controls"),p,changed);
@@ -3979,13 +5033,7 @@ h2{font-size:18px;font-weight:600}
       p.pair=key==="from"?[value,other.value]:[other.value,value];
     }
     else{
-      const c=p.config;c[key]=value;
-      if(["x","group","filter","level","valid","id"].includes(key))p.pair=[];
-      if(["y","binary"].includes(key))p.limits=["",""];
-      if(key==="filter")c.level="";
-      if(key==="y")c.binary=false;
-      if(key==="x")c.reverse=false;
-      if(key==="design"&&value!=="within"&&["diff","paired"].includes(p.kind))p.kind="dot";
+      try{PsyWorkflow.set(p,key,value);}catch(err){error(err);settings();return;}
     }
     changed();
   };
@@ -4008,6 +5056,12 @@ h2{font-size:18px;font-weight:600}
         [board.items[i],board.items[to]]=[board.items[to],board.items[i]];
         if(editing===i)editing=to;else if(editing===to)editing=i;
       }
+      changed();return;
+    }
+    if(button?.dataset.flip&&p.contrast){
+      const key=button.dataset.flip;
+      if(key==="reset"){delete p.contrast;p.config.reverse=false;delete p.order;}
+      else if(key==="x"||key==="group")p.contrast[key].reverse();
       changed();return;
     }
     if(button?.dataset.kind){
@@ -4093,6 +5147,10 @@ h2{font-size:18px;font-weight:600}
           analysis=result.a;labels=result.l;scene=result.scene;
         }
       }else analysis=PsyStudio.analyze(p);
+      if(!panels&&analysis?.spec&&p.kind==="contrast"&&!p.contrast){
+        p.contrast=structuredClone(analysis.spec);
+        if($("contrastSettings"))$("contrastSettings").innerHTML=PsyWorkflow.contrastSettings(p.contrast,select);
+      }
       if(p.kind==="diff"&&analysis?.allLevels){
         for(const [key,i] of [["to",1],["from",0]]){
           const picker=$("controls").querySelector('[data-role="'+key+'"]');
@@ -4116,6 +5174,11 @@ h2{font-size:18px;font-weight:600}
       if(!data)preview.innerHTML='<div class="message error">'+esc(e.message)+'</div>';
       else notes.push(e.message);
     }
+    const infoBox=$("analysisInfo"),opened=infoBox.querySelector("details")?.open;
+    infoBox.innerHTML=PsyWorkflow.summary(p,analysis);
+    infoBox.hidden=!infoBox.innerHTML;
+    if(opened&&infoBox.querySelector("details"))infoBox.querySelector("details").open=true;
+    if($("savePlan"))$("savePlan").disabled=!analysis;
     $("reading").disabled=!scene&&!readChinese;
     if(data)dataView();
     $("warnings").innerHTML=notes.length?'<div class="message">'+notes.map(esc).join("<br>")+'</div>':"";
@@ -4128,7 +5191,8 @@ h2{font-size:18px;font-weight:600}
     }else if(["model","mixed"].includes(p.mode))info.push([analysis.used,"estimates"]);
     else{
       if(analysis.participants!=null)info.push([analysis.participants,"participants"]);
-      info.push([analysis.trials??analysis.used,p.mode==="sdt"?"trials":"valid rows"],[analysis.filtered+analysis.excluded,"excluded"]);
+      info.push([analysis.trials??analysis.used,p.mode==="sdt"?"trials":"valid rows"]);
+      if(p.config.input!=="summary")info.push([analysis.filtered+analysis.excluded,"excluded"]);
     }
     if(!data)info.push([p.style==="slide"?"16∶9":p.width+" mm",""]);
     $("counts").innerHTML=info.map(([n,label])=>'<span><b>'+n+'</b>'+label+'</span>').join("");
@@ -4170,15 +5234,15 @@ h2{font-size:18px;font-weight:600}
     const model=p.mode==="model";
     const head=[p.kind==="diff"?"Difference":c.x,...(c.group?[c.group]:[]),...(!model?["n","Trials","Mean","SD","SE"]:["Estimate"]),"Lower","Upper"];
     const rows=a.cells.map(s=>[s.x,...(c.group?[s.group]:[]),...(!model?[s.n,s.trials,fmt(s.mean),fmt(s.sd),fmt(s.se)]:[fmt(s.mean)]),fmt(s.lo),fmt(s.hi)]);
-    const desc=model?"Estimates and bounds are shown on their original scale. Check the interval type against your model.":"After filtering and validity checks, PsyFig averages trials for each person in each condition, then gives each person equal weight. The 95% interval uses the standard error across participants and the t distribution.";
+    const desc=model?"Estimates and bounds are shown on their original scale. Check the interval type against your model.":esc(PsyLabels.methodNote(c,"en",p.kind==="diff"));
 
-    show("Check values",'<p class="note">'+desc+'</p><div class="table-scroll">'+htmlTable(head,rows)+'</div><p class="note">'+(model?"":p.rows.length+' rows. Filtered out '+a.filtered+' rows and excluded '+a.excluded+' invalid rows. '+(p.kind==="diff"?"Differences subtract the first condition from the second for each person. For binary outcomes, this table gives proportion differences and the plot shows percentage points.":"Intervals around condition means do not test group differences or interactions."))+'</p><div class="actions"><button class="primary" data-action="csv">Export values as CSV</button></div>');
+    show("Check values",'<p class="note">'+desc+'</p><div class="table-scroll">'+htmlTable(head,rows)+'</div><p class="note">'+(model?"":p.rows.length+' rows. Filtered out '+a.filtered+' rows and excluded '+a.excluded+' rows for validity or range. '+(p.kind==="diff"?"Differences subtract the first condition from the second for each person. For binary outcomes, this table gives proportion differences and the plot shows percentage points.":"Intervals around condition means do not test group differences or interactions."))+'</p><div class="actions"><button class="primary" data-action="csv">Export values as CSV</button></div>');
   }
 
-  function replace(next,saved=false,fromPanel=false){
+  function replace(next,saved=false,fromPanel=false,approvedBoard=false){
     if(dirty&&!confirm("Discard unsaved changes to the current figure and switch?"))return false;
     if(saved){
-      if(boardDirty&&!confirm("Opening a project replaces unsaved panels. Continue?"))return false;
+      if(boardDirty&&!approvedBoard&&!confirm("Opening a project replaces unsaved panels. Continue?"))return false;
       board=next.board||PsyStudio.board();delete next.board;boardDirty=false;
     }else{
       // Carry output choices across figures, but never copy variable mappings or participant data.
@@ -4196,9 +5260,9 @@ h2{font-size:18px;font-weight:600}
     const list=keys=>keys.map(k=>entry("demo-"+k,...examples[k],"figure")).join("");
     show("New or open",entry("open","Open project","Includes saved panels","folder")+entry("import","Import data","CSV, TSV, Excel or paste","data")+
       '<h3>Study design</h3>'+list(["flow","timeline","prediction"])+
-      '<h3>Analysis with simulated data</h3>'+list(["rain","scatter","mixed","sdt"])+entry("dual","Recognition in two panels","Two views of the same data","panels")+
+      '<h3>Analysis with simulated data</h3>'+list(["contrast","rain","scatter","mixed","sdt"])+entry("dual","Recognition in two panels","Replaces current panels after confirmation","panels")+
       '<h3>Example studies</h3>'+list(["imagery","involuntary","recognition","reaction","model"])+
-      '<p class="note">Switching examples and importing data preserve your panels. Opening a project restores its saved panels.</p>');
+      '<p class="note">Single examples and data imports keep your panels. Saved projects and the two-panel demo load their own layouts.</p>');
   }
   function help(){
     show("Using PsyFig",'<h3>Choose a starting point</h3>'+
@@ -4207,10 +5271,64 @@ h2{font-size:18px;font-weight:600}
       '<h3>Chinese preview</h3><p class="note">EN and 日本語 set the output language. Chinese preview translates built-in captions and familiar terms offline. Choose Edit preview terms to fill gaps. The translations apply only to this tab until reload. Switch off the preview to check the actual layout.</p>'+
       htmlTable(["participant_id","condition","score"],[["P01","pre","4"],["P01","post","6"],["P02","pre","3"],["P02","post","4"]])+
       '<h3>Check the units</h3><p class="note">Map the columns and choose the design. For binary data, check what 1 means. You need trials in which the event did not happen to estimate an occurrence rate. Validity flags accept 1/0 or TRUE/FALSE. Missing measurements are never filled with zeros.</p>'+
-      '<h3>Interpret the figure</h3><p class="note">PsyFig computes a mean per participant and condition, then gives each participant equal weight. The default intervals for means use the t distribution. For paired differences, subtraction happens within each person first. Check values shows the numbers behind your figure.</p>'+
+      '<h3>Review the analysis</h3><p class="note">Check what 1 means, the trial filter and the participant count above the plot. Open the strip to review exclusions. Use Filter or a validity flag to keep correct trials. Set inclusive limits in the original units before choosing the summary per person. Use the default mean or select a median, trimmed mean or geometric mean.</p>'+
+      '<h3>Planned contrasts</h3><p class="note">Try New → Planned contrasts. Map two repeated factors, each with two levels. Every ID must occur in all four cells. For each person, find the change in A at each level of B, then subtract the second change from the first. Swap either factor to reverse the interaction. Mean differences in binary rates are in percentage points. Use an external model for mixed or incomplete designs.</p>'+
+      '<p class="note">Intervals use participant t or participant bootstrap. They do not adjust for multiple comparisons or model item variability. Wilson intervals require one independent binary observation per person. Summary CSVs preserve reported values. Reopen a project for full editing or save an analysis plan to reuse settings without observation rows.</p>'+
       '<h3>Explore distributions and models</h3><p class="note">Rainclouds omit density for fewer than three people or a constant measure. Scatterplots use a pair of means per person and fit a line within each group. Mixed-effects figures use estimates from a model you already fitted. Signal detection takes yes/no trials or counts. By default it adds 0.5 to all four cells for d′ and c.</p>'+
       '<h3>Combine and share</h3><p class="note">Choose Add to panels for each figure, then open Panels to arrange up to four snapshots. After editing one, click Update panel. Check bilingual labels before export. Journal presets store layout preferences only. Check the latest journal guidelines before submission.</p>'+
       '<h3>Protect your data</h3><p class="note">Saved projects include every imported column for the current figure and all panels. Remove identifiers and hidden spreadsheet data before import. Share a reviewed export instead of the project file.</p>');
+  }
+  function checkData(q){
+    function form(){
+      show("Confirm the analysis",'<div class="review-form" id="reviewForm">'+PsyWorkflow.rawReview(q,select,toggle)+
+        '<div class="actions"><button id="cancelCheck">Cancel</button><button id="mapLater">Edit in sidebar</button><button id="useMapping" class="primary">Confirm and plot</button></div></div>');
+      $("checkResult").innerHTML=PsyWorkflow.result(q);
+      $("reviewForm").onchange=e=>{
+        const input=e.target,key=input.dataset.role;
+        if(!key)return;
+        PsyWorkflow.set(q,key,input.type==="checkbox"?input.checked:input.value);
+        if(["binary","filter","y"].includes(key))form();
+        else $("checkResult").innerHTML=PsyWorkflow.result(q);
+      };
+      $("cancelCheck").onclick=()=>dialog.close();
+      $("mapLater").onclick=()=>{q.view="data";replace(q);};
+      $("useMapping").onclick=()=>{
+        try{PsyStudio.analyze(q);replace(q);}catch(e){error(e);}
+      };
+    }
+    form();
+  }
+  function restoreSummary(rows,name,warnings){
+    const normal=PsyExpert.fromSummary(rows,name);
+    normal.sourceWarnings.push(...warnings);
+    show("Signal detection estimates",
+      '<p class="note">This file contains estimates and counts. Restore the estimates to preserve the original method. Pooling counts can change d′ and c. Individual observations cannot be recovered from totals.</p>'+
+      '<div class="actions"><button id="repool">Recompute pooled</button><button class="primary" id="keepEstimates">Keep estimates</button></div>');
+    $("keepEstimates").focus();
+    $("keepEstimates").onclick=()=>replace(normal);
+    $("repool").onclick=()=>{
+      if(!confirm("Recalculate from pooled counts? This changes the analysis unit and can change the estimates."))return;
+      try{
+        const q=PsyExpert.fromTotals(rows,name);
+        q.sourceWarnings.push(...warnings);
+        replace(q);
+      }catch(e){error(e);}
+    };
+  }
+  function loadPlan(source){
+    if(p.view==="panels")throw Error("Open the individual figure before applying a plan.");
+    const next=PsyPlan.apply(p,source);
+    if(!confirm("Apply column mappings, trial filters, order and labels to the current data? Review the analysis and any existing caption afterward."))return;
+    p=next;
+    if(p.view==="data")p.view="figure";
+    dialog.close();changed();
+  }
+  function savePlan(){
+    try{
+      const plan=PsyPlan.make(p,analysis);
+      if(!confirm("Save settings without observation rows? Column names, condition names, filter values and labels remain in the file. Check them before sharing."))return;
+      PsyExport.save(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}),"PsyFig-"+p.kind+".psyfig-plan.json");
+    }catch(e){error(e);}
   }
   function importData(){
     show("Import data",'<p class="note">Files are processed locally. Use one row per trial, one per participant in each condition, or one per model estimate.</p>'+
@@ -4232,7 +5350,7 @@ h2{font-size:18px;font-weight:600}
     };
     $("mode").value=["sdt","mixed","model"].includes(p.mode)?p.mode:["scatter","rain"].includes(p.kind)?p.kind:"raw";
     $("mode").onchange=format;format();
-    $("template").onclick=()=>PsyExport.run("raw",PsyStudio.example($("mode").value==="raw"?"imagery":$("mode").value));
+    $("template").onclick=()=>PsyExport.run("raw",PsyPlan.sample($("mode").value));
     $("filePick").onclick=()=>$("fileInput").click();
     let sheets=[],name="Pasted data";
     $("pasted").oninput=()=>{if($("pasted").value.trim()){sheets=[];$("worksheet").innerHTML="";$("fileInput").value="";name="Pasted data";}};
@@ -4245,6 +5363,7 @@ h2{font-size:18px;font-weight:600}
           if(file.size>256*1024**2)throw Error("This project is larger than 256 MB.");
           const source=JSON.parse(await file.text());
           if(!dialog.open||button!==$("importNow"))return;
+          if(source?.type===PsyPlan.type)return loadPlan(source);
           if(source?.type==="PsyFig.layout.1")return loadTemplate(source);
           replace(PsyProject.restore(source),true);return;
         }
@@ -4278,6 +5397,9 @@ h2{font-size:18px;font-weight:600}
         const sheet=sheets.length?sheets[Number($("worksheet").querySelector("select").value)]:{rows:PsyData.parse($("pasted").value)};
         const rows=PsyData.readRows(sheet.rows,sheets.length>0&&/\.xlsx$/i.test($("fileInput").files[0]?.name||""));
         const mode=$("mode").value;
+        const summaryType=PsyWorkflow.summaryType(rows);
+        if(summaryType==="sdt")return restoreSummary(rows,name,sheet.warnings||[]);
+        if(summaryType)throw Error("This is an exported summary. Reopen its .psyfig.json project or load the source rows to avoid analyzing estimates as trials.");
         const project=PsyData.make(rows,name,"",["rain","scatter"].includes(mode)?"raw":mode);
         if(PsyStudio.expert(project))PsyExpert.configure(project);
         if(mode==="rain"||mode==="scatter")project.kind=mode;
@@ -4287,10 +5409,11 @@ h2{font-size:18px;font-weight:600}
           project.config.x=find(["x","pre","baseline"]);project.config.y=find(["y","post","score","outcome"]);
         }
         project.sourceWarnings=sheet.warnings||[];
-        if(/_DEMO_data$/i.test(name)){
+        if(/_DEMO_data(?: \(\d+\)| \d+)?$/i.test(name)){
           project.example="simulation";
           project.sourceWarnings.push("Reloaded example data are still labeled as simulated.");
         }
+        if(mode==="raw"||mode==="rain")return checkData(project);
         replace(project);
       }catch(e){error(e);}
     };
@@ -4394,8 +5517,8 @@ h2{font-size:18px;font-weight:600}
       html+=entry("caption","Title and caption","Plain text · .txt");
     }
     if(!panels&&p.mode!=="design"){
-      if(labels)html+=entry("csv","Summary values","Original units · .csv","table");
-      html+=entry("raw","Source data","All imported columns · .csv","data");
+      if(labels)html+=entry("csv","Summary values",p.kind==="contrast"&&p.config.binary?"Percentage points · .csv":"Original units · .csv","table");
+      if(p.config.input!=="summary")html+=entry("raw","Source data","All imported columns · .csv","data");
     }
     show("Export"+($("demo").hidden?"":" · "+$("demo").textContent),html);
   }
@@ -4404,7 +5527,11 @@ h2{font-size:18px;font-weight:600}
     if(!cmd)return;
     if(cmd==="open"){importData();$("fileInput").click();return;}
     if(cmd==="import"){importData();return;}
-    if(cmd==="dual"){replace(PsyStudio.pairedSDT(),true);return;}
+    if(cmd==="dual"){
+      const demo=PsyWorkflow.dual(p,board,message=>confirm(message));
+      if(demo)replace(demo,true,false,board.items.length>0);
+      return;
+    }
     if(cmd==="edit"){dialog.close();$("edit").click();return;}
     if(cmd.startsWith("demo-")){replace(PsyStudio.example(cmd.slice(5)));return;}
     dialog.close();

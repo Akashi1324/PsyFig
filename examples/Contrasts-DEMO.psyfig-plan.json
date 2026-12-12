@@ -1,0 +1,52 @@
+{
+  "type": "PsyFig.plan.1",
+  "mode": "raw",
+  "kind": "contrast",
+  "config": {
+    "id": "participant_id",
+    "item": "",
+    "valid": "",
+    "x": "time",
+    "y": "score",
+    "group": "modality",
+    "filter": "",
+    "design": "within",
+    "binary": false,
+    "level": "",
+    "aggregateY": "mean",
+    "minY": "",
+    "maxY": "",
+    "ciMethod": "t",
+    "eventName": "",
+    "reverse": false
+  },
+  "order": {
+    "x": [
+      "pre",
+      "post"
+    ],
+    "group": [
+      "visual",
+      "auditory"
+    ]
+  },
+  "pair": [],
+  "labels": {},
+  "contrast": {
+    "x": [
+      "pre",
+      "post"
+    ],
+    "group": [
+      "visual",
+      "auditory"
+    ],
+    "focus": "interaction",
+    "weights": [
+      -1,
+      1,
+      1,
+      -1
+    ]
+  }
+}

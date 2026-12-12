@@ -42,3 +42,14 @@
 !/examples/Recognition-DEMO-en.svg
 !/examples/Recognition-DEMO-ja.svg
 !/examples/Recognition-DEMO.psyfig.json
+!/analysis.css
+!/contrast.js
+!/workflow.js
+!/plan.js
+!/test-aggregation.js
+!/test-contrast.js
+!/test-plan.js
+!/test-workflow.js
+!/examples/Contrasts-DEMO.psyfig-plan.json
+!/examples/Contrasts-DEMO-en.svg
+!/examples/Contrasts-DEMO-ja.svg

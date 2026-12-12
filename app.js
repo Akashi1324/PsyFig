@@ -21,11 +21,13 @@
     return '<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="'+icons[key]+'"/></svg>';
   }
   const examples={
+    contrast:["Planned contrasts · 2 × 2","Two within-subject factors and the difference of differences"],
     flow:["Procedure flowchart","Steps and branches"],timeline:["Trial timeline","Events drawn to scale"],prediction:["Theoretical predictions","Hypothetical values by condition"],
     rain:["Raincloud","Distribution and individual scores"],scatter:["Scatterplot","Pearson r and linear fits"],
     sdt:["Signal detection","Sensitivity, bias and operating points"],mixed:["Mixed-effects model","Fixed effects, predictions and random effects"],
     imagery:["Imagery vividness","Repeated ratings"],involuntary:["Involuntary memory","Paired binary responses"],recognition:["Recognition","Hits and false alarms"],reaction:["Response time","Paired observations"],model:["Model contrasts","Estimates and intervals"]};
   const kinds={
+    contrast:["Contrasts","M4 4L34 13M4 13L34 4M4 23h30M18 18v10",[[4,4],[4,13],[34,13],[34,4],[24,23]]],
     rain:["Raincloud","M3 13Q7 2 13 9T25 5Q30 2 36 13ZM7 19h22m-16-2h10v4H13z",[[8,25],[14,24],[19,26],[26,24],[31,25]]],
     scatter:["Scatter","M3 24L37 4",[[6,18],[12,23],[15,13],[19,17],[25,8],[31,12],[34,4]]],
     line:["Interaction","M4 22L19 11 35 6 M4 10l15 6 16 4",[[4,22],[19,11],[35,6],[4,10],[19,16],[35,20]]],
@@ -47,7 +49,7 @@
   function pendingPanel(){
     if(editing<0)return false;
     const old=board.items[editing];
-    return ["kind","rows","diagram","config","labels","title","note","limits","full","pair"].some(k=>JSON.stringify(old[k])!==JSON.stringify(p[k]));
+    return ["kind","rows","diagram","config","labels","title","note","limits","full","pair","contrast","order"].some(k=>JSON.stringify(old[k])!==JSON.stringify(p[k]));
   }
   const packed=()=>({...p,...(board.items.length?{board}:{}),...(editing>=0?{editing}:{})});
   const panelID=i=>String.fromCharCode(65+i);
@@ -101,13 +103,13 @@
     const advanced=$("advanced")?.open||!!c.filter;
     const scatter=p.kind==="scatter";
     const filters=c.filter?[...new Set(p.rows.map(row=>row[c.filter]))].filter(Boolean):[];
-    const options=model?["forest","dot","line"]:["line","dot","paired","swarm","box","rain","scatter","diff"];
+    const options=model?["forest","dot","line"]:["line","dot","paired","swarm","box","rain","scatter","diff","contrast"];
     let html='<section><div class="section-title">Chart type</div><div class="kinds">'+options.map(kindButton).join("")+'</div></section>';
-    html+='<section><div class="section-title">'+(model?"Model estimates":"Map columns")+(scatter?"":'<button id="reverse" title="Reverse the order of conditions" class="mini">'+icon("swap")+'Reverse</button>')+'</div>';
+    html+='<section><div class="section-title">'+(model?"Model estimates":"Map columns")+(scatter||p.kind==="contrast"?"":'<button id="reverse" title="Reverse the order of conditions" class="mini">'+icon("swap")+'Reverse</button>')+'</div>';
     if(!model)html+=col("id","Participant",true);
-    html+=col("x",scatter?"X value":"Condition",true)+col("y",scatter?"Y value":model?"Estimate":"Measure",true)+col("group","Group");
+    html+=col("x",p.kind==="contrast"?"Factor A":scatter?"X value":"Condition",true)+col("y",scatter?"Y value":model?"Estimate":"Measure",true)+col("group",p.kind==="contrast"?"Factor B":"Group",p.kind==="contrast");
     if(model)html+=col("lower","Lower",true)+col("upper","Upper",true)+select("interval","Interval",[["ci","95% confidence"],["cri","95% credible"]],c.interval);
-    else html+=(scatter?'<p class="note">Select two numeric columns. Each dot represents one participant. Each group has its own fit.</p>':select("design","Design",[["unspecified","Choose a design"],["within","Within subjects"],["between","Between subjects"]],c.design))+
+    else html+=(scatter?'<p class="note">Select two numeric columns. Each dot represents one participant. Each group has its own fit.</p>':select("design",p.kind==="contrast"?"Both factors":"Design",[["unspecified","Choose a design"],["within","Within subjects"],["between","Between subjects"]],c.design))+
       '<details id="advanced" '+(advanced?"open":"")+'><summary>Trial filters and measures</summary>'+toggle("binary","Binary response (0 or 1)",c.binary)+col("filter","Filter")+(c.filter?select("level","Keep value",filters,c.level,"Choose"):"")+col("valid","Valid trial")+col("item","Item ID")+'</details>';
     if(model&&p.kind==="forest")html+=select("reference","Reference",[["none","None"],["0","0 · Difference"],["1","1 · Ratio"]],c.reference);
     if(!model&&p.kind==="diff"&&c.x){
@@ -118,7 +120,7 @@
         html+=select("to","Compare",levels,pair[1])+select("from","Subtract",levels,pair[0]);
       }
     }
-    return html+'</section>';
+    return html+PsyWorkflow.controls(p,select)+'</section>';
   }
   function panelControls(){
     const rows=board.items.map((v,i)=>{
@@ -134,6 +136,9 @@
     const c=p.config,panels=p.view==="panels",design=p.mode==="design"&&!panels,expert=PsyStudio.expert(p)&&!panels;
     const presetWidth=[85,174].includes(p.width)?p.width:"custom";
     let html=panels?panelControls():design?PsyDesign.controls(p):expert?PsyExpert.controls(p):standardControls();
+    if(!panels&&!design&&p.config.input!=="summary"){
+      html+='<section><div class="section-title">Analysis plan</div><div class="plan-actions"><button class="mini" id="savePlan">Save settings</button><button class="mini" id="openPlan">Apply plan</button></div></section>';
+    }
     if(!design){
       html+='<section><div class="section-title">Labels<button class="mini" id="edit">'+icon("edit")+'Edit labels</button></div>';
       html+='<label class="row"><span>Number</span><input type="number" min="1" max="999" step="1" data-role="number" value="'+(panels?board:p).number+'"></label></section>';
@@ -149,7 +154,7 @@
     if(p.view!=="table"){
       html+='<div class="row"><span>Colors</span><div class="palette">'+[["ocean","Blue and orange","#176c94","#c15b21"],["mono","Grayscale","#141414","#9d9d9d"],["leaf","Green and purple","#19694f","#80539f"]].map(([k,title,left,right])=>'<button aria-label="'+title+'" title="'+title+'" data-color="'+k+'" class="'+(p.palette===k?"on":"")+'"><span class="swatch" style="background:'+left+'"></span><span class="swatch" style="background:'+right+'"></span></button>').join("")+'</div></div>';
       if(!design||p.kind==="prediction")html+=toggle("grid","Grid lines",p.grid!==false);
-      if(!panels&&!design&&!expert){
+      if(!panels&&!design&&!expert&&p.kind!=="contrast"){
       if(!["forest","diff"].includes(p.kind))html+=toggle("full",c.binary?"Show full 0–1 range":"Include zero",p.full);
       html+='<div class="row"><span>Range</span><input type="number" step="any" placeholder="Auto" aria-label="Minimum" data-role="min" value="'+esc(p.limits[0])+'">–<input type="number" step="any" placeholder="Auto" aria-label="Maximum" data-role="max" value="'+esc(p.limits[1])+'"></div>';
       }
@@ -182,6 +187,10 @@
         finally{e.target.value="";}
       };
     }
+    if($("savePlan")){
+      $("savePlan").onclick=savePlan;
+      $("openPlan").onclick=()=>{importData();$("fileInput").accept=".json";$("fileInput").click();};
+    }
     if(design)PsyDesign.bind($("controls"),p,changed);
     else $("edit").onclick=edit;
     if(expert)PsyExpert.bind($("controls"),p,changed);
@@ -213,13 +222,7 @@
       p.pair=key==="from"?[value,other.value]:[other.value,value];
     }
     else{
-      const c=p.config;c[key]=value;
-      if(["x","group","filter","level","valid","id"].includes(key))p.pair=[];
-      if(["y","binary"].includes(key))p.limits=["",""];
-      if(key==="filter")c.level="";
-      if(key==="y")c.binary=false;
-      if(key==="x")c.reverse=false;
-      if(key==="design"&&value!=="within"&&["diff","paired"].includes(p.kind))p.kind="dot";
+      try{PsyWorkflow.set(p,key,value);}catch(err){error(err);settings();return;}
     }
     changed();
   };
@@ -242,6 +245,12 @@
         [board.items[i],board.items[to]]=[board.items[to],board.items[i]];
         if(editing===i)editing=to;else if(editing===to)editing=i;
       }
+      changed();return;
+    }
+    if(button?.dataset.flip&&p.contrast){
+      const key=button.dataset.flip;
+      if(key==="reset"){delete p.contrast;p.config.reverse=false;delete p.order;}
+      else if(key==="x"||key==="group")p.contrast[key].reverse();
       changed();return;
     }
     if(button?.dataset.kind){
@@ -327,6 +336,10 @@
           analysis=result.a;labels=result.l;scene=result.scene;
         }
       }else analysis=PsyStudio.analyze(p);
+      if(!panels&&analysis?.spec&&p.kind==="contrast"&&!p.contrast){
+        p.contrast=structuredClone(analysis.spec);
+        if($("contrastSettings"))$("contrastSettings").innerHTML=PsyWorkflow.contrastSettings(p.contrast,select);
+      }
       if(p.kind==="diff"&&analysis?.allLevels){
         for(const [key,i] of [["to",1],["from",0]]){
           const picker=$("controls").querySelector('[data-role="'+key+'"]');
@@ -350,6 +363,11 @@
       if(!data)preview.innerHTML='<div class="message error">'+esc(e.message)+'</div>';
       else notes.push(e.message);
     }
+    const infoBox=$("analysisInfo"),opened=infoBox.querySelector("details")?.open;
+    infoBox.innerHTML=PsyWorkflow.summary(p,analysis);
+    infoBox.hidden=!infoBox.innerHTML;
+    if(opened&&infoBox.querySelector("details"))infoBox.querySelector("details").open=true;
+    if($("savePlan"))$("savePlan").disabled=!analysis;
     $("reading").disabled=!scene&&!readChinese;
     if(data)dataView();
     $("warnings").innerHTML=notes.length?'<div class="message">'+notes.map(esc).join("<br>")+'</div>':"";
@@ -362,7 +380,8 @@
     }else if(["model","mixed"].includes(p.mode))info.push([analysis.used,"estimates"]);
     else{
       if(analysis.participants!=null)info.push([analysis.participants,"participants"]);
-      info.push([analysis.trials??analysis.used,p.mode==="sdt"?"trials":"valid rows"],[analysis.filtered+analysis.excluded,"excluded"]);
+      info.push([analysis.trials??analysis.used,p.mode==="sdt"?"trials":"valid rows"]);
+      if(p.config.input!=="summary")info.push([analysis.filtered+analysis.excluded,"excluded"]);
     }
     if(!data)info.push([p.style==="slide"?"16∶9":p.width+" mm",""]);
     $("counts").innerHTML=info.map(([n,label])=>'<span><b>'+n+'</b>'+label+'</span>').join("");
@@ -404,15 +423,15 @@
     const model=p.mode==="model";
     const head=[p.kind==="diff"?"Difference":c.x,...(c.group?[c.group]:[]),...(!model?["n","Trials","Mean","SD","SE"]:["Estimate"]),"Lower","Upper"];
     const rows=a.cells.map(s=>[s.x,...(c.group?[s.group]:[]),...(!model?[s.n,s.trials,fmt(s.mean),fmt(s.sd),fmt(s.se)]:[fmt(s.mean)]),fmt(s.lo),fmt(s.hi)]);
-    const desc=model?"Estimates and bounds are shown on their original scale. Check the interval type against your model.":"After filtering and validity checks, PsyFig averages trials for each person in each condition, then gives each person equal weight. The 95% interval uses the standard error across participants and the t distribution.";
+    const desc=model?"Estimates and bounds are shown on their original scale. Check the interval type against your model.":esc(PsyLabels.methodNote(c,"en",p.kind==="diff"));
 
-    show("Check values",'<p class="note">'+desc+'</p><div class="table-scroll">'+htmlTable(head,rows)+'</div><p class="note">'+(model?"":p.rows.length+' rows. Filtered out '+a.filtered+' rows and excluded '+a.excluded+' invalid rows. '+(p.kind==="diff"?"Differences subtract the first condition from the second for each person. For binary outcomes, this table gives proportion differences and the plot shows percentage points.":"Intervals around condition means do not test group differences or interactions."))+'</p><div class="actions"><button class="primary" data-action="csv">Export values as CSV</button></div>');
+    show("Check values",'<p class="note">'+desc+'</p><div class="table-scroll">'+htmlTable(head,rows)+'</div><p class="note">'+(model?"":p.rows.length+' rows. Filtered out '+a.filtered+' rows and excluded '+a.excluded+' rows for validity or range. '+(p.kind==="diff"?"Differences subtract the first condition from the second for each person. For binary outcomes, this table gives proportion differences and the plot shows percentage points.":"Intervals around condition means do not test group differences or interactions."))+'</p><div class="actions"><button class="primary" data-action="csv">Export values as CSV</button></div>');
   }
 
-  function replace(next,saved=false,fromPanel=false){
+  function replace(next,saved=false,fromPanel=false,approvedBoard=false){
     if(dirty&&!confirm("Discard unsaved changes to the current figure and switch?"))return false;
     if(saved){
-      if(boardDirty&&!confirm("Opening a project replaces unsaved panels. Continue?"))return false;
+      if(boardDirty&&!approvedBoard&&!confirm("Opening a project replaces unsaved panels. Continue?"))return false;
       board=next.board||PsyStudio.board();delete next.board;boardDirty=false;
     }else{
       // Carry output choices across figures, but never copy variable mappings or participant data.
@@ -430,9 +449,9 @@
     const list=keys=>keys.map(k=>entry("demo-"+k,...examples[k],"figure")).join("");
     show("New or open",entry("open","Open project","Includes saved panels","folder")+entry("import","Import data","CSV, TSV, Excel or paste","data")+
       '<h3>Study design</h3>'+list(["flow","timeline","prediction"])+
-      '<h3>Analysis with simulated data</h3>'+list(["rain","scatter","mixed","sdt"])+entry("dual","Recognition in two panels","Two views of the same data","panels")+
+      '<h3>Analysis with simulated data</h3>'+list(["contrast","rain","scatter","mixed","sdt"])+entry("dual","Recognition in two panels","Replaces current panels after confirmation","panels")+
       '<h3>Example studies</h3>'+list(["imagery","involuntary","recognition","reaction","model"])+
-      '<p class="note">Switching examples and importing data preserve your panels. Opening a project restores its saved panels.</p>');
+      '<p class="note">Single examples and data imports keep your panels. Saved projects and the two-panel demo load their own layouts.</p>');
   }
   function help(){
     show("Using PsyFig",'<h3>Choose a starting point</h3>'+
@@ -441,10 +460,64 @@
       '<h3>Chinese preview</h3><p class="note">EN and 日本語 set the output language. Chinese preview translates built-in captions and familiar terms offline. Choose Edit preview terms to fill gaps. The translations apply only to this tab until reload. Switch off the preview to check the actual layout.</p>'+
       htmlTable(["participant_id","condition","score"],[["P01","pre","4"],["P01","post","6"],["P02","pre","3"],["P02","post","4"]])+
       '<h3>Check the units</h3><p class="note">Map the columns and choose the design. For binary data, check what 1 means. You need trials in which the event did not happen to estimate an occurrence rate. Validity flags accept 1/0 or TRUE/FALSE. Missing measurements are never filled with zeros.</p>'+
-      '<h3>Interpret the figure</h3><p class="note">PsyFig computes a mean per participant and condition, then gives each participant equal weight. The default intervals for means use the t distribution. For paired differences, subtraction happens within each person first. Check values shows the numbers behind your figure.</p>'+
+      '<h3>Review the analysis</h3><p class="note">Check what 1 means, the trial filter and the participant count above the plot. Open the strip to review exclusions. Use Filter or a validity flag to keep correct trials. Set inclusive limits in the original units before choosing the summary per person. Use the default mean or select a median, trimmed mean or geometric mean.</p>'+
+      '<h3>Planned contrasts</h3><p class="note">Try New → Planned contrasts. Map two repeated factors, each with two levels. Every ID must occur in all four cells. For each person, find the change in A at each level of B, then subtract the second change from the first. Swap either factor to reverse the interaction. Mean differences in binary rates are in percentage points. Use an external model for mixed or incomplete designs.</p>'+
+      '<p class="note">Intervals use participant t or participant bootstrap. They do not adjust for multiple comparisons or model item variability. Wilson intervals require one independent binary observation per person. Summary CSVs preserve reported values. Reopen a project for full editing or save an analysis plan to reuse settings without observation rows.</p>'+
       '<h3>Explore distributions and models</h3><p class="note">Rainclouds omit density for fewer than three people or a constant measure. Scatterplots use a pair of means per person and fit a line within each group. Mixed-effects figures use estimates from a model you already fitted. Signal detection takes yes/no trials or counts. By default it adds 0.5 to all four cells for d′ and c.</p>'+
       '<h3>Combine and share</h3><p class="note">Choose Add to panels for each figure, then open Panels to arrange up to four snapshots. After editing one, click Update panel. Check bilingual labels before export. Journal presets store layout preferences only. Check the latest journal guidelines before submission.</p>'+
       '<h3>Protect your data</h3><p class="note">Saved projects include every imported column for the current figure and all panels. Remove identifiers and hidden spreadsheet data before import. Share a reviewed export instead of the project file.</p>');
+  }
+  function checkData(q){
+    function form(){
+      show("Confirm the analysis",'<div class="review-form" id="reviewForm">'+PsyWorkflow.rawReview(q,select,toggle)+
+        '<div class="actions"><button id="cancelCheck">Cancel</button><button id="mapLater">Edit in sidebar</button><button id="useMapping" class="primary">Confirm and plot</button></div></div>');
+      $("checkResult").innerHTML=PsyWorkflow.result(q);
+      $("reviewForm").onchange=e=>{
+        const input=e.target,key=input.dataset.role;
+        if(!key)return;
+        PsyWorkflow.set(q,key,input.type==="checkbox"?input.checked:input.value);
+        if(["binary","filter","y"].includes(key))form();
+        else $("checkResult").innerHTML=PsyWorkflow.result(q);
+      };
+      $("cancelCheck").onclick=()=>dialog.close();
+      $("mapLater").onclick=()=>{q.view="data";replace(q);};
+      $("useMapping").onclick=()=>{
+        try{PsyStudio.analyze(q);replace(q);}catch(e){error(e);}
+      };
+    }
+    form();
+  }
+  function restoreSummary(rows,name,warnings){
+    const normal=PsyExpert.fromSummary(rows,name);
+    normal.sourceWarnings.push(...warnings);
+    show("Signal detection estimates",
+      '<p class="note">This file contains estimates and counts. Restore the estimates to preserve the original method. Pooling counts can change d′ and c. Individual observations cannot be recovered from totals.</p>'+
+      '<div class="actions"><button id="repool">Recompute pooled</button><button class="primary" id="keepEstimates">Keep estimates</button></div>');
+    $("keepEstimates").focus();
+    $("keepEstimates").onclick=()=>replace(normal);
+    $("repool").onclick=()=>{
+      if(!confirm("Recalculate from pooled counts? This changes the analysis unit and can change the estimates."))return;
+      try{
+        const q=PsyExpert.fromTotals(rows,name);
+        q.sourceWarnings.push(...warnings);
+        replace(q);
+      }catch(e){error(e);}
+    };
+  }
+  function loadPlan(source){
+    if(p.view==="panels")throw Error("Open the individual figure before applying a plan.");
+    const next=PsyPlan.apply(p,source);
+    if(!confirm("Apply column mappings, trial filters, order and labels to the current data? Review the analysis and any existing caption afterward."))return;
+    p=next;
+    if(p.view==="data")p.view="figure";
+    dialog.close();changed();
+  }
+  function savePlan(){
+    try{
+      const plan=PsyPlan.make(p,analysis);
+      if(!confirm("Save settings without observation rows? Column names, condition names, filter values and labels remain in the file. Check them before sharing."))return;
+      PsyExport.save(new Blob([JSON.stringify(plan,null,2)],{type:"application/json"}),"PsyFig-"+p.kind+".psyfig-plan.json");
+    }catch(e){error(e);}
   }
   function importData(){
     show("Import data",'<p class="note">Files are processed locally. Use one row per trial, one per participant in each condition, or one per model estimate.</p>'+
@@ -466,7 +539,7 @@
     };
     $("mode").value=["sdt","mixed","model"].includes(p.mode)?p.mode:["scatter","rain"].includes(p.kind)?p.kind:"raw";
     $("mode").onchange=format;format();
-    $("template").onclick=()=>PsyExport.run("raw",PsyStudio.example($("mode").value==="raw"?"imagery":$("mode").value));
+    $("template").onclick=()=>PsyExport.run("raw",PsyPlan.sample($("mode").value));
     $("filePick").onclick=()=>$("fileInput").click();
     let sheets=[],name="Pasted data";
     $("pasted").oninput=()=>{if($("pasted").value.trim()){sheets=[];$("worksheet").innerHTML="";$("fileInput").value="";name="Pasted data";}};
@@ -479,6 +552,7 @@
           if(file.size>256*1024**2)throw Error("This project is larger than 256 MB.");
           const source=JSON.parse(await file.text());
           if(!dialog.open||button!==$("importNow"))return;
+          if(source?.type===PsyPlan.type)return loadPlan(source);
           if(source?.type==="PsyFig.layout.1")return loadTemplate(source);
           replace(PsyProject.restore(source),true);return;
         }
@@ -512,6 +586,9 @@
         const sheet=sheets.length?sheets[Number($("worksheet").querySelector("select").value)]:{rows:PsyData.parse($("pasted").value)};
         const rows=PsyData.readRows(sheet.rows,sheets.length>0&&/\.xlsx$/i.test($("fileInput").files[0]?.name||""));
         const mode=$("mode").value;
+        const summaryType=PsyWorkflow.summaryType(rows);
+        if(summaryType==="sdt")return restoreSummary(rows,name,sheet.warnings||[]);
+        if(summaryType)throw Error("This is an exported summary. Reopen its .psyfig.json project or load the source rows to avoid analyzing estimates as trials.");
         const project=PsyData.make(rows,name,"",["rain","scatter"].includes(mode)?"raw":mode);
         if(PsyStudio.expert(project))PsyExpert.configure(project);
         if(mode==="rain"||mode==="scatter")project.kind=mode;
@@ -521,10 +598,11 @@
           project.config.x=find(["x","pre","baseline"]);project.config.y=find(["y","post","score","outcome"]);
         }
         project.sourceWarnings=sheet.warnings||[];
-        if(/_DEMO_data$/i.test(name)){
+        if(/_DEMO_data(?: \(\d+\)| \d+)?$/i.test(name)){
           project.example="simulation";
           project.sourceWarnings.push("Reloaded example data are still labeled as simulated.");
         }
+        if(mode==="raw"||mode==="rain")return checkData(project);
         replace(project);
       }catch(e){error(e);}
     };
@@ -628,8 +706,8 @@
       html+=entry("caption","Title and caption","Plain text · .txt");
     }
     if(!panels&&p.mode!=="design"){
-      if(labels)html+=entry("csv","Summary values","Original units · .csv","table");
-      html+=entry("raw","Source data","All imported columns · .csv","data");
+      if(labels)html+=entry("csv","Summary values",p.kind==="contrast"&&p.config.binary?"Percentage points · .csv":"Original units · .csv","table");
+      if(p.config.input!=="summary")html+=entry("raw","Source data","All imported columns · .csv","data");
     }
     show("Export"+($("demo").hidden?"":" · "+$("demo").textContent),html);
   }
@@ -638,7 +716,11 @@
     if(!cmd)return;
     if(cmd==="open"){importData();$("fileInput").click();return;}
     if(cmd==="import"){importData();return;}
-    if(cmd==="dual"){replace(PsyStudio.pairedSDT(),true);return;}
+    if(cmd==="dual"){
+      const demo=PsyWorkflow.dual(p,board,message=>confirm(message));
+      if(demo)replace(demo,true,false,board.items.length>0);
+      return;
+    }
     if(cmd==="edit"){dialog.close();$("edit").click();return;}
     if(cmd.startsWith("demo-")){replace(PsyStudio.example(cmd.slice(5)));return;}
     dialog.close();

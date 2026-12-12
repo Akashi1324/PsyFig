@@ -8,7 +8,7 @@
     for(const [key,allowed] of Object.entries({view:["figure","table","data","panels"],style:["paper","slide"],lang:["en","ja"],mode:["raw","model","design","sdt","mixed"],palette:["ocean","mono","leaf"],example:["","simulation","imagery","involuntary","recognition","reaction","model","flow","prediction","timeline","sdt","mixed","scatter","rain"]})){
       if(!allowed.includes(source[key]))invalid();
     }
-    if(source.mode==="raw"&&!["rain","scatter","line","dot","paired","swarm","box","diff"].includes(source.kind))invalid();
+    if(source.mode==="raw"&&!["rain","scatter","line","dot","paired","swarm","box","diff","contrast"].includes(source.kind))invalid();
     if(source.mode==="model"&&!["line","dot","forest"].includes(source.kind))invalid();
     if(source.mode==="design"){
       if(!["figure","panels"].includes(source.view))invalid();
@@ -25,6 +25,18 @@
     if(source.dpi!==undefined&&![300,600].includes(source.dpi))invalid();
     if(typeof source.name!=="string" || !source.config || !source.labels || !Array.isArray(source.sourceWarnings)||source.sourceWarnings.some(x=>typeof x!=="string"))invalid();
     const defaults=PsyData.make(source.rows,source.name,source.example,source.mode);
+    if(source.order!==undefined&&!PsyPlan.validateOrder(source.order))invalid();
+    if(source.contrast!==undefined&&(source.mode!=="raw"||!PsyContrast.valid(source.contrast)))invalid();
+    if(source.mode==="raw"){
+      const c=source.config;
+      if(c.eventName===undefined&&defaults.config.eventName!==undefined)
+        c.eventName=c.binary&&c.y===defaults.config.y?defaults.config.eventName:"";
+      for(const key of ["aggregateY","minY","maxY","ciMethod"])if(c[key]===undefined)c[key]=defaults.config[key];
+      if(!["mean","median","trimmed","geometric"].includes(c.aggregateY)||
+         !["t","bootstrap","wilson"].includes(c.ciMethod)||
+         [c.minY,c.maxY].some(n=>typeof n!=="string"||n!==""&&!Number.isFinite(Number(n)))||
+         c.eventName!==undefined&&(typeof c.eventName!=="string"||c.eventName.length>120))invalid();
+    }
     source.limits??=defaults.limits;source.pair??=defaults.pair;
     if(!Array.isArray(source.pair)||![0,2].includes(source.pair.length)||source.pair.some(v=>typeof v!=="string"))invalid();
     if(!Array.isArray(source.limits)||source.limits.length!==2||source.limits.some(v=>typeof v!=="string"||!Number.isFinite(Number(v))))invalid();

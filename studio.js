@@ -3,9 +3,9 @@
   function expert(p){return ["mixed","sdt"].includes(p.mode);}
   function analyze(p){
     if(p.mode==="design")return PsyDesign.analyze(p);
-    if(expert(p))return PsyExpert.analyze(p);
-    if(p.kind==="scatter")return PsyDist.scatter(p);
-    return PsyData.analyze(p);
+    let a=expert(p)?PsyExpert.analyze(p):p.kind==="scatter"?PsyDist.scatter(p):PsyData.analyze(p);
+    if(p.order&&typeof PsyPlan!=="undefined")a=PsyPlan.order(p,a);
+    return p.kind==="contrast"?PsyContrast.analyze(p,a):a;
   }
   function labels(p,a){
     if(p.mode==="design")return PsyDesign.build(p,a);
@@ -14,16 +14,18 @@
       l.numericStart=l.table.numericStart??l.numericStart??1;
       return l;
     }
-    return PsyLabels.build(p,a);
+    return p.kind==="contrast"?PsyContrast.build(p,a):PsyLabels.build(p,a);
   }
   function draw(p,a,l){
     if(p.mode==="design")return PsyDesign.draw(p,a,l);
     if(p.view==="table")return PsyPlot.draw(p,a,l);
+    if(p.kind==="contrast")return PsyContrast.draw(p,a,l);
     if(expert(p))return PsyExpert.draw(p,a,l);
     if(["rain","scatter"].includes(p.kind))return PsyDist.draw(p,a,l);
     return PsyPlot.draw(p,a,l);
   }
   function example(id){
+    if(id==="contrast")return PsyContrast.sample();
     if(["flow","timeline","prediction"].includes(id))return PsyDesign.example(id);
     if(["sdt","mixed"].includes(id))return PsyExpert.example(id);
     if(id==="scatter")return PsyDist.example();

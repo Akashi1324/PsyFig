@@ -124,18 +124,21 @@
   function config(rows,mode) {
     const h = Object.keys(rows[0]);
     const get = (...names) => names.map(n=>h.find(x=>x.toLowerCase()===n)).find(Boolean)||"";
+    const optional = (...names) => names.map(name=>h.find(k=>k.toLowerCase()===name &&
+      rows.some(row=>String(row[k]??"").trim()))).find(Boolean)||"";
     const model = mode==="model";
     return {id:get("participant_id","participant","subject","subject_id","id","pid"),
-      item:get("item_id","item","stimulus"),valid:get("valid_trial","valid","include"),
+      item:optional("item_id","item","stimulus"),valid:optional("valid_trial","valid","include"),
       x:model?get("term","contrast","condition","x"):get("condition","time","x","factor"),
       y:model?get("estimate","emmean","predicted","prediction","mean"):get("response","value","rt_ms","rt","score","y","accuracy","dv"),
-      group:get("group","series"),filter:"",level:"",binary:false,
+      group:optional("group","series"),filter:"",level:"",binary:false,
       lower:get("lower","lower.cl","conf.low","asymp.lcl","lo"),upper:get("upper","upper.cl","conf.high","asymp.ucl","hi"),
       design:"unspecified",interval:"ci",reference:"none",reverse:false};
   }
   function make(rows,name,example="",mode="raw") {
     const c=config(rows,mode);
-    if (example==="recognition") Object.assign(c,{binary:true,filter:"signal",level:"0"});
+    if(mode==="raw") Object.assign(c,{aggregateY:"mean",minY:"",maxY:"",ciMethod:"t"});
+    if (example==="recognition") Object.assign(c,{binary:true,eventName:"Yes response",filter:"signal",level:"0"});
     if (example==="model")c.reference="0";
     if (example==="reaction" || example==="recognition") c.design="within";
     const kind=mode==="model"?"forest":example==="reaction"?"paired":example?"line":"dot";
@@ -151,7 +154,7 @@
     }
     if(id==="involuntary"){
       const p=make(involuntary(),"Involuntary recall",id);
-      Object.assign(p.config,{x:"cue",y:"occurrence",design:"within",binary:true});
+      Object.assign(p.config,{x:"cue",y:"occurrence",design:"within",binary:true,eventName:"Recall occurred"});
       p.kind="paired";
       return p;
     }
@@ -184,7 +187,10 @@
     const roles=(model?[c.x,c.group,c.y,c.lower,c.upper]:[c.id,c.item,c.x,c.group,c.y,c.valid,c.filter]).filter(Boolean);
     if (roles.some(k=>!Object.hasOwn(p.rows[0],k)))throw Error("A selected column is missing from the data.");
     if (new Set(roles).size!==roles.length) throw Error("Choose a different column for each role.");
-    const result=model?imported(p.rows,c):PsyStats.summarize(p.rows,c);
+    const contrast=p.kind==="diff"||p.kind==="contrast";
+    if(contrast && c.ciMethod==="wilson")throw Error("Wilson intervals do not apply to paired differences.");
+    // Contrasts resample participant-level differences, never their component cells.
+    const result=model?imported(p.rows,c):PsyStats.summarize(p.rows,contrast?{...c,ciMethod:"t"}:c,!contrast);
     const xLevels=[...new Set(result.cells.map(s=>s.x))];
     if(c.reverse)xLevels.reverse();
     const groups=[...new Set(result.cells.map(s=>s.group))];
@@ -208,9 +214,13 @@
           const selected=result.cells.filter(s=>pair.includes(s.x)).sort((a,b)=>pair.indexOf(a.x)-pair.indexOf(b.x));
           if(selected.length!==groups.length*2)throw Error("At least one series lacks a selected condition for pairing.");
           xLevels.splice(0,xLevels.length,...pair);
-          result.cells=PsyStats.contrasts(selected);
-          result.filtered+=result.used-selected.reduce((sum,s)=>sum+s.trials,0);
-          result.used=selected.reduce((sum,s)=>sum+s.trials,0);
+          result.cells=PsyStats.contrasts(selected,c.ciMethod);
+          result.ciMethod=c.ciMethod??"t";
+          if(c.binary)result.warnings.push(...PsyStats.intervalWarnings(result.cells,-1,1));
+          const pairedTrials=selected.reduce((sum,s)=>sum+s.trials,0);
+          result.outsidePair=result.used-pairedTrials;
+          result.filtered+=result.outsidePair;
+          result.used=pairedTrials;
           result.participants=new Set(selected.flatMap(s=>s.points.map(d=>d.id))).size;
         }else{
           for(const group of groups){
@@ -220,8 +230,6 @@
           }
         }
       }
-      if(c.binary&&result.cells.some(s=>s.mean===0||s.mean===1)&&p.kind!=="diff")
-        result.warnings.push("Some conditions contain only zeros or only ones. A zero-width t interval does not imply certainty about the probability. Consider a binomial model.");
     }
     result.groups=groups;
     result.xLevels=xLevels;

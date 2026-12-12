@@ -52,8 +52,10 @@
       for(const k of roles)copy[k]=row[k];
       return copy;
     });
-    const config={...c,x:category,design:"between"};
-    const result=PsyStats.summarize(rows,config);
+    // Both coordinates must use exactly the same retained trials. Hidden
+    // univariate settings remain on the project for switching chart types.
+    const config={...c,x:category,design:"between",aggregateY:"mean",minY:"",maxY:"",ciMethod:"t"};
+    const result=PsyStats.summarize(rows,config,false);
     if(result.cells.length>6)throw Error("Filter the data to at most 6 series for a scatterplot.");
     if(result.cells.reduce((sum,s)=>sum+s.n,0)!==result.participants)
       throw Error("A participant appears in multiple series. Check the IDs or filter the data so each participant belongs to one series.");
